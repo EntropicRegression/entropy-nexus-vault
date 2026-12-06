@@ -122,11 +122,13 @@ export function registerVaultIpc(getWindow: () => BrowserWindow | null) {
     if (!input) return { enabled: false };
     const { groups, hub, outer, membership, bridges } = assignGalaxies(input);
     const keys = groups.map((group) => group.key);
-    const positions = arrange ? await galaxyLayout.arrange(key, keys, bridges) : await galaxyLayout.positions(key, keys, bridges);
+    const retired = new Set(groups.filter((group) => group.retired).map((group) => group.key));
+    const positions = arrange ? await galaxyLayout.arrange(key, keys, bridges, retired) : await galaxyLayout.positions(key, keys, bridges);
     return {
       enabled: true,
       groups: groups.map((group) => ({ ...group, position: positions.get(group.key)! })),
       hub, outer, membership: Object.fromEntries(membership), bridges,
+      canRestoreLayout: await galaxyLayout.canRestore(key),
     };
   }
 
@@ -272,6 +274,11 @@ export function registerVaultIpc(getWindow: () => BrowserWindow | null) {
       return galaxyMap(context);
     },
     arrangeGalaxies: async () => galaxyMap(await readVaultContext(), true),
+    restoreGalaxyLayout: async () => {
+      const context = await readVaultContext();
+      await galaxyLayout.restore(opaqueKey('v', context.root));
+      return galaxyMap(context);
+    },
     readCrystal: async (_event, nodeId) => {
       const context = await readVaultContext();
       const detail = await context.snapshot.readCrystal(nodeId);

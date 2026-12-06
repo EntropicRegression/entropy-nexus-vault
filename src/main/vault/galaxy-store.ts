@@ -190,32 +190,55 @@ function isPoint(value: unknown): value is Point2 {
     Math.abs(item) <= 1e6);
 }
 
-/** Group positions per vault; placed groups never move except through arrange(). */
-export class GalaxyLayoutStore extends VaultJsonStore<Map<string, StoredPosition>> {
+/** Positions of one vault, and the ones replaced by the last arrange (for 「還原上一次排版」, 白板 #59). */
+interface LayoutEntry { positions: Map<string, StoredPosition>; previous: Map<string, StoredPosition> | null }
+
+/** The key under a vault that holds the positions before the last arrange. Not a p_ key, so never a group. */
+const previousKey = '上一次';
+
+function decodePositions(value: Record<string, unknown>, skip: () => void, ignore?: string): Map<string, StoredPosition> {
+  const positions = new Map<string, StoredPosition>();
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === ignore) continue;
+    if (projectKey.test(key) && isRecord(entry) && isPoint(entry.座標) && typeof entry.放置時間 === 'string' &&
+        Number.isFinite(Date.parse(entry.放置時間))) {
+      positions.set(key, { 座標: [entry.座標[0], entry.座標[1]], 放置時間: entry.放置時間 });
+    } else skip();
+  }
+  return positions;
+}
+
+const sortedEntries = (positions: Map<string, StoredPosition>) => Object.fromEntries([...positions].sort(([a], [b]) => (a < b ? -1 : 1)));
+
+/**
+ * Group positions per vault; placed groups never move except through arrange(), which keeps the replaced positions
+ * under 「上一次」 so restore() can bring them back (and swapping again redoes the arrange).
+ */
+export class GalaxyLayoutStore extends VaultJsonStore<LayoutEntry> {
   constructor(file: string, private readonly now = () => Date.now(), options: StoreOptions = {}) {
     super(file, options);
   }
 
-  protected decode(value: unknown, skip: () => void): Map<string, StoredPosition> | null {
+  protected decode(value: unknown, skip: () => void): LayoutEntry | null {
     if (!isRecord(value)) return null;
-    const positions = new Map<string, StoredPosition>();
-    for (const [key, entry] of Object.entries(value)) {
-      if (projectKey.test(key) && isRecord(entry) && isPoint(entry.座標) && typeof entry.放置時間 === 'string' &&
-          Number.isFinite(Date.parse(entry.放置時間))) {
-        positions.set(key, { 座標: [entry.座標[0], entry.座標[1]], 放置時間: entry.放置時間 });
-      } else skip();
-    }
-    return positions;
+    const previous = isRecord(value[previousKey]) ? decodePositions(value[previousKey] as Record<string, unknown>, skip) : null;
+    if (value[previousKey] !== undefined && !previous) skip();
+    return { positions: decodePositions(value, skip, previousKey), previous };
   }
 
-  protected encode(value: Map<string, StoredPosition>) {
-    return Object.fromEntries([...value].sort(([a], [b]) => (a < b ? -1 : 1)));
+  protected encode(value: LayoutEntry) {
+    return value.previous ? { ...sortedEntries(value.positions), [previousKey]: sortedEntries(value.previous) } : sortedEntries(value.positions);
   }
 
-  /** Positions for these groups: stored ones as they are, new ones placed next to their strongest partner. */
+  private entry(key: string): LayoutEntry {
+    return (vaultKey.test(key) ? this.vaults.get(key) : undefined) ?? { positions: new Map(), previous: null };
+  }
+
+  /** Positions for these groups: stored ones as they are, new ones placed by placeGalaxies (rings around the hub). */
   positions(key: string, groups: readonly string[], bridges: readonly GalaxyBridge[]): Promise<ReadonlyMap<string, Point2>> {
     return this.run(async (writable) => {
-      const stored = vaultKey.test(key) ? this.vaults.get(key) ?? new Map<string, StoredPosition>() : new Map<string, StoredPosition>();
+      const entry = this.entry(key);
+      const stored = entry.positions;
       const existing = new Map([...stored].map(([group, { 座標 }]) => [group, 座標] as const));
       const placed = placeGalaxies(existing, groups, bridges);
       if (vaultKey.test(key)) {
@@ -227,25 +250,50 @@ export class GalaxyLayoutStore extends VaultJsonStore<Map<string, StoredPosition
             this.dirty = true;
           }
         }
-        this.vaults.set(key, stored);
+        this.vaults.set(key, entry);
         await this.persist(writable);
       }
       return new Map(groups.map((group) => [group, placed.get(group)!]));
     });
   }
 
-  /** "Arrange once" (only when the user asks): replaces this vault's positions with a fresh arrangement. */
-  arrange(key: string, groups: readonly string[], bridges: readonly GalaxyBridge[]): Promise<ReadonlyMap<string, Point2>> {
+  /**
+   * "Arrange once" (only when the user asks): replaces this vault's positions with a fresh arrangement — the groups on
+   * rings around the hub; retired groups (parked outside the belt) are left off the rings and only get a free spot for
+   * when they come back. The replaced positions are kept for restore().
+   */
+  arrange(key: string, groups: readonly string[], bridges: readonly GalaxyBridge[],
+    retired: ReadonlySet<string> = new Set()): Promise<ReadonlyMap<string, Point2>> {
     return this.run(async (writable) => {
-      const arranged = arrangeGalaxies(groups, bridges);
+      const arranged = placeGalaxies(arrangeGalaxies(groups.filter((group) => !retired.has(group)), bridges), groups, bridges);
       if (vaultKey.test(key)) {
         const time = new Date(this.now()).toISOString();
-        this.vaults.set(key, new Map([...arranged].filter(([group]) => projectKey.test(group))
-          .map(([group, point]) => [group, { 座標: point, 放置時間: time }])));
+        const entry = this.entry(key);
+        this.vaults.set(key, {
+          positions: new Map([...arranged].filter(([group]) => projectKey.test(group)).map(([group, point]) => [group, { 座標: point, 放置時間: time }])),
+          previous: entry.positions.size ? new Map(entry.positions) : entry.previous,
+        });
         this.dirty = true;
         await this.persist(writable);
       }
       return arranged;
+    });
+  }
+
+  /** Whether a previous arrangement can be restored for this vault. */
+  canRestore(key: string): Promise<boolean> {
+    return this.run(() => Boolean(this.entry(key).previous?.size));
+  }
+
+  /** Swaps the current positions with the ones before the last arrange; false when there is nothing to restore. */
+  restore(key: string): Promise<boolean> {
+    return this.run(async (writable) => {
+      const entry = this.entry(key);
+      if (!vaultKey.test(key) || !entry.previous?.size) return false;
+      this.vaults.set(key, { positions: entry.previous, previous: entry.positions });
+      this.dirty = true;
+      await this.persist(writable);
+      return true;
     });
   }
 }

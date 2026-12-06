@@ -228,6 +228,8 @@ export type GalaxyMap =
     membership: Record<string, GalaxyMembership>;
     /** Collaboration between galaxies over the last 30 days (delegations, meetings, dual residents). */
     bridges: GalaxyBridge[];
+    /** The positions before the last 「重新整理排版」 can be restored (白板 #59). Older bridges omit it. */
+    canRestoreLayout?: boolean;
   };
 
 export interface CrystalStats {

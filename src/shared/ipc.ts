@@ -46,10 +46,12 @@ export interface NodePortraitApi {
   clearNodePortrait(nodeId: string): Promise<NodePortraitResult>;
 }
 
-/** Retired projects (DESIGN.md §6.10.3, user 2026-11-27). */
+/** Retired projects (DESIGN.md §6.10.3, user 2026-11-27) and undoing a re-arrangement (白板 #59). */
 export interface GalaxyRetireApi {
   /** Marks a project retired (its group moves outside the outer belt) or brings it back. */
   setGalaxyRetired(projectKey: string, retired: boolean): Promise<GalaxyMap>;
+  /** Swaps back to the positions before the last 「重新整理排版」 (doing it again redoes the arrangement). */
+  restoreGalaxyLayout(): Promise<GalaxyMap>;
 }
 
 // The M5d preload always provides these methods. Older consumers/test bridges can still use the base API.
@@ -102,6 +104,7 @@ export const vaultChannels = {
   listGalaxies: 'vault:list-galaxies',
   setGalaxyPromotion: 'vault:set-galaxy-promotion',
   setGalaxyRetired: 'vault:set-galaxy-retired',
+  restoreGalaxyLayout: 'vault:restore-galaxy-layout',
   arrangeGalaxies: 'vault:arrange-galaxies',
   readCrystal: 'vault:read-crystal',
   readNodeProfile: 'vault:read-node-profile',

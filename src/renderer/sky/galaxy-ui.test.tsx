@@ -346,7 +346,8 @@ describe('專案星系畫面(M5e-b)', () => {
     await render();
     await act(async () => q<HTMLButtonElement>('[data-arrange]')!.click());
     expect(q('[data-arrange-text]')!.textContent).toBe(arrangeText);
-    expect(arrangeText).toBe('依目前的合作程度重新排列所有星系。目前不在星圖上的專案(暫時沒有成員)位置會一併清除,之後它們再出現時會重新放置。');
+    expect(arrangeText).toBe('以總管中樞為中心,把所有專案重新排成一圈(專案多時分成幾圈,合作多的在內圈),並盡量讓連線不交叉、不穿過其他專案。'
+      + '退役的專案仍在外圍。目前不在星圖上的專案(暫時沒有成員)位置會一併清除,之後它們再出現時會重新放置。之後可以按「還原上一次排版」回到整理前的位置。');
     expect([...q('[data-galaxy-dialog]')!.querySelectorAll('button')].map((item) => item.textContent)).toEqual(['取消', '整理']);
     expect(vault.arrangeGalaxies).not.toHaveBeenCalled();
     await act(async () => button('取消').click());
@@ -362,5 +363,22 @@ describe('專案星系畫面(M5e-b)', () => {
     await act(async () => q<HTMLButtonElement>('[data-arrange]')!.click());
     await act(async () => button('整理').click());
     expect(q('[data-galaxy-view]')!.dataset.arranging).toBe('false');
+  });
+
+  it('重新整理排版後可以還原上一次排版(白板 #59):提示條的撤銷與工具列按鈕都換回整理前的位置', async () => {
+    vault.arrangeGalaxies.mockResolvedValue(galaxyMap({ canRestoreLayout: true,
+      groups: galaxyMap().groups.map((group) => ({ ...group, position: [group.position[1], group.position[0]] as [number, number] })) }));
+    vault.restoreGalaxyLayout = vi.fn(async () => galaxyMap({ canRestoreLayout: true }));
+    await render();
+    expect(q('[data-restore-layout]')).toBeNull();
+    await act(async () => q<HTMLButtonElement>('[data-arrange]')!.click());
+    expect(q('[data-galaxy-dialog]')!.querySelector('h2')!.textContent).toBe('✦ 重新整理排版');
+    await act(async () => button('整理').click());
+    expect(q('[data-galaxy-toast]')!.textContent).toContain('已重新整理排版。');
+    await act(async () => q<HTMLButtonElement>('[data-galaxy-toast] button')!.click());
+    expect(vault.restoreGalaxyLayout).toHaveBeenCalledOnce();
+    expect(q('[data-galaxy-toast]')!.textContent).toContain('已還原上一次排版。');
+    await act(async () => q<HTMLButtonElement>('[data-restore-layout]')!.click());
+    expect(vault.restoreGalaxyLayout).toHaveBeenCalledTimes(2);
   });
 });

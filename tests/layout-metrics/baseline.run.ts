@@ -62,7 +62,7 @@ it('星圖總覽排版基準', async () => {
   for (const count of [20, 40]) {
     for (const form of ['random', 'clustered'] as SyntheticForm[]) {
       const maps = Array.from({ length: seeds }, (_, index) => syntheticMap(count, form, index + 1));
-      const label = '合成 ' + count + ' · ' + (form === 'random' ? '隨機' : '聚集(現行演算法)') + ' · ' + seeds + ' 組平均';
+      const label = '合成 ' + count + ' · ' + (form === 'random' ? '隨機' : '聚集(排版演算法)') + ' · ' + seeds + ' 組平均';
       const inputs = maps.map(overviewInputs);
       out.push(line(label + '(直線)', average(inputs.map((input) => measureLayout(input.straight)))));
       out.push(line(label + '(實際弧線)', average(inputs.map((input) => measureLayout(input.drawn)))));

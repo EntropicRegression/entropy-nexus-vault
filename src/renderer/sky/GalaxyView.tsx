@@ -25,7 +25,8 @@ import styles from './Galaxy.module.css';
 type EnabledMap = Extract<GalaxyMap, { enabled: true }>;
 
 /** Exact wording required by DESIGN.md §6.10 (M5e-a review B5). */
-export const arrangeText = '依目前的合作程度重新排列所有星系。目前不在星圖上的專案(暫時沒有成員)位置會一併清除,之後它們再出現時會重新放置。';
+export const arrangeText = '以總管中樞為中心,把所有專案重新排成一圈(專案多時分成幾圈,合作多的在內圈),並盡量讓連線不交叉、不穿過其他專案。'
+  + '退役的專案仍在外圍。目前不在星圖上的專案(暫時沒有成員)位置會一併清除,之後它們再出現時會重新放置。之後可以按「還原上一次排版」回到整理前的位置。';
 const arrangeMs = 650;
 /** Inside a galaxy the default view may zoom in up to this much to fill the stage (M5e-b review S2). */
 export const interiorMaxZoom = 1.6;
@@ -545,6 +546,28 @@ export function GalaxyView({ map, data, active, reduced, clock, selected, onSele
       () => { setToast(null); void retire(key, name, !retired); });
   }
 
+  /** 「還原上一次排版」: swaps back to the positions before the last re-arrangement; doing it again redoes it (#59). */
+  async function restoreLayout() {
+    const restore = window.vault.restoreGalaxyLayout;
+    if (!restore) return;
+    let next: GalaxyMap;
+    try {
+      next = await restore();
+    } catch {
+      showToast('未儲存:還原排版沒有寫入,請重試。');
+      return;
+    }
+    if (!reduced) {
+      setArranging(true);
+      window.clearTimeout(arrangeTimer.current);
+      arrangeTimer.current = window.setTimeout(() => setArranging(false), arrangeMs);
+    }
+    fitAfterMapChange.current = true;
+    onMapChange(next);
+    setAnnouncement('已還原上一次排版');
+    showToast('已還原上一次排版。', () => { setToast(null); void restoreLayout(); });
+  }
+
   async function confirmDialog() {
     if (!dialog) return;
     setSaving(true);
@@ -576,7 +599,8 @@ export function GalaxyView({ map, data, active, reduced, clock, selected, onSele
       fitAfterMapChange.current = true;
       onMapChange(next);
       closeDialog();
-      setAnnouncement('已依合作程度重新排列星系');
+      setAnnouncement('已重新整理排版');
+      if (window.vault.restoreGalaxyLayout) showToast('已重新整理排版。', () => { setToast(null); void restoreLayout(); });
     } catch {
       setSaving(false);
       setFailure('重新排列沒有寫入,請重試。');
@@ -754,7 +778,9 @@ export function GalaxyView({ map, data, active, reduced, clock, selected, onSele
             <span className={styles.glowDiamond} data-glow="rainbow" aria-hidden="true" />彩虹<small aria-hidden="true">{rainbowNodes.length}</small>
           </button>
         </div>
-        <button type="button" data-arrange="" onClick={(event) => openDialog({ kind: 'arrange' }, event.currentTarget)}>整理一次(依合作排列)</button>
+        <button type="button" data-arrange="" onClick={(event) => openDialog({ kind: 'arrange' }, event.currentTarget)}>重新整理排版(環繞中樞)</button>
+        {map.canRestoreLayout && window.vault.restoreGalaxyLayout && <button type="button" data-restore-layout=""
+          onClick={() => void restoreLayout()}>還原上一次排版</button>}
       </div>
       {tip && <span className={styles.tip} role="tooltip" style={{ left: tip.x + 12, top: tip.y + 12 }}>{tip.text}</span>}
     </div>
@@ -775,7 +801,7 @@ export function GalaxyView({ map, data, active, reduced, clock, selected, onSele
       onConfirm={() => void confirmDialog()} onCancel={closeDialog}>
       <p>「{dialog.name}」是共用資料夾(小星雲)。升格後它會成為正式星系:可以飛入,並開始參與星系間的協作連線;位置不變。之後可以撤銷。</p>
     </ConfirmDialog>}
-    {dialog?.kind === 'arrange' && <ConfirmDialog title="整理一次" confirmLabel="整理" saving={saving} failure={failure}
+    {dialog?.kind === 'arrange' && <ConfirmDialog title="重新整理排版" confirmLabel="整理" saving={saving} failure={failure}
       onConfirm={() => void confirmDialog()} onCancel={closeDialog}>
       <p data-arrange-text="">{arrangeText}</p>
     </ConfirmDialog>}

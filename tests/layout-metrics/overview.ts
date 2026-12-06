@@ -3,7 +3,7 @@
  * positions, bridgeCurve for the arcs). Read-only: nothing is stored. See docs/星圖排版量測.md.
  */
 import type { GalaxyBridge } from '../../src/shared/galaxies';
-import { arrangeGalaxies } from '../../src/shared/galaxy-layout';
+import { arrangeGalaxies, placeGalaxies } from '../../src/shared/galaxy-layout';
 import type { Point2 } from '../../src/shared/galaxy-layout';
 import type { GalaxyMap } from '../../src/shared/types';
 import { bridgeCurve, quadPoint } from '../../src/renderer/sky/galaxy-geometry';
@@ -52,9 +52,14 @@ export function overviewInputs(map: EnabledMap): OverviewInputs {
   return { straight: { nodes, edges: straight, hub, obstacles }, drawn: { nodes, edges: drawn, hub, obstacles } };
 }
 
-/** The same map with every group re-placed by "arrange once" (what 整理一次 would show today). */
+/**
+ * The same map with every group re-placed by "arrange once" (重新整理排版), as GalaxyLayoutStore.arrange does: retired
+ * groups stay off the rings and only get a free spot.
+ */
 export function withArrangedPositions(map: EnabledMap): EnabledMap {
-  const positions = arrangeGalaxies(map.groups.map((group) => group.key), map.bridges);
+  const keys = map.groups.map((group) => group.key);
+  const active = map.groups.filter((group) => !group.retired).map((group) => group.key);
+  const positions = placeGalaxies(arrangeGalaxies(active, map.bridges), keys, map.bridges);
   return { ...map, groups: map.groups.map((group) => ({ ...group, position: positions.get(group.key)! })) };
 }
 

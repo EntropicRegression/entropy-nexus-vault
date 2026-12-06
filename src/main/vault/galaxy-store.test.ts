@@ -66,10 +66,40 @@ describe('userData/galaxy-layout.json', () => {
     const store = new GalaxyLayoutStore(file, now);
     const first = await store.positions(vaultA, [p('a'), p('b'), p('c')], [bridge(p('a'), p('b'), 3)]);
     await store.arrange(vaultA, [p('a'), p('b')], [bridge(p('a'), p('b'), 3)]);
-    expect(Object.keys(JSON.parse(await readFile(file, 'utf8')).記憶庫[vaultA]).sort()).toEqual([p('a'), p('b')]);
+    // 「上一次」 holds the positions before this arrange (白板 #59), not a group.
+    expect(Object.keys(JSON.parse(await readFile(file, 'utf8')).記憶庫[vaultA]).filter((key) => key !== '上一次').sort()).toEqual([p('a'), p('b')]);
     const back = await store.positions(vaultA, [p('a'), p('b'), p('c')], [bridge(p('a'), p('b'), 3), bridge(p('c'), p('a'), 9)]);
     expect(back.has(p('c'))).toBe(true);
     expect(back.get(p('c'))).not.toEqual(first.get(p('c')));
+  });
+
+  it('重新整理排版保留整理前的位置;還原會換回來,再還原一次就回到整理後(白板 #59)', async () => {
+    const file = join(await dir(), 'galaxy-layout.json');
+    const store = new GalaxyLayoutStore(file, now);
+    const bridges = [bridge(p('a'), p('b'), 5)];
+    const before = await store.positions(vaultA, [p('a'), p('b'), p('c')], bridges);
+    expect(await store.canRestore(vaultA)).toBe(false);
+    const arranged = await store.arrange(vaultA, [p('a'), p('b'), p('c')], bridges);
+    expect(await store.canRestore(vaultA)).toBe(true);
+    const saved = JSON.parse(await readFile(file, 'utf8')).記憶庫[vaultA];
+    expect(saved.上一次[p('a')].座標).toEqual(before.get(p('a')));
+    expect(await store.restore(vaultA)).toBe(true);
+    expect(await new GalaxyLayoutStore(file, now).positions(vaultA, [p('a'), p('b'), p('c')], bridges)).toEqual(before);
+    expect(await store.restore(vaultA)).toBe(true);
+    expect(await store.positions(vaultA, [p('a'), p('b'), p('c')], bridges)).toEqual(arranged);
+    expect(await store.restore(vaultB)).toBe(false);
+  });
+
+  it('重新整理排版時退役的群不佔環上的位子,只另外給一個空位', async () => {
+    const file = join(await dir(), 'galaxy-layout.json');
+    const store = new GalaxyLayoutStore(file, now);
+    const groups = [p('a'), p('b'), p('c'), p('d')];
+    const arranged = await store.arrange(vaultA, groups, [], new Set([p('d')]));
+    const ring = [p('a'), p('b'), p('c')].map((key) => arranged.get(key)!);
+    const r = Math.hypot(...ring[0]);
+    for (const point of ring) expect(Math.hypot(...point)).toBeCloseTo(r, 1);
+    expect(arranged.has(p('d'))).toBe(true);
+    for (const point of ring) expect(Math.hypot(arranged.get(p('d'))![0] - point[0], arranged.get(p('d'))![1] - point[1])).toBeGreaterThan(100);
   });
 
   it('損毀的檔重建;壞掉的項目略過,好的保留', async () => {
