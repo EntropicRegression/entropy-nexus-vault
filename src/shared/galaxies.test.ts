@@ -33,17 +33,27 @@ describe('主星系判定(DESIGN.md §6.10)', () => {
     expect(homeProject(node('n', [['legacy-name', 9], ['pa', 0]]), projects)).toEqual({ key: 'pa', rule: 'recent-project' });
   });
 
-  it('資料夾是小星雲,使用者升格後算星系;總管在中樞;外環另列', () => {
+  it('資料夾是小星雲,使用者升格後算星系;總管歸到自己的專案、那個專案成為中心群組;外環另列', () => {
     const result = assignGalaxies(input([
       node('a', [['pa', 3]]), node('f', [['pf', 2]]), node('boss', [['pa', 9]], { chief: true }), node('lost', []),
     ]));
     expect(result.membership.get('a')).toEqual({ group: 'pa', place: 'galaxy', rule: 'recent-tasks' });
     expect(result.membership.get('f')).toEqual({ group: 'pf', place: 'nebula', rule: 'recent-tasks' });
-    expect(result.membership.get('boss')).toEqual({ group: null, place: 'hub', rule: 'chief' });
+    // User 2026-12-07: the chief is not pulled out any more; its project takes the hub's place.
+    expect(result.membership.get('boss')).toEqual({ group: 'pa', place: 'galaxy', rule: 'chief' });
     expect(result.membership.get('lost')).toEqual({ group: null, place: 'outer', rule: 'none' });
-    expect(result.hub).toEqual(['boss']);
+    expect(result.hub).toEqual([]);
     expect(result.outer).toEqual(['lost']);
-    expect(result.groups.map(({ key, kind, members }) => [key, kind, members])).toEqual([['pa', 'galaxy', ['a']], ['pf', 'nebula', ['f']]]);
+    expect(result.groups.map(({ key, kind, members, chiefs }) => [key, kind, members, chiefs])).toEqual([
+      ['pa', 'galaxy', ['a', 'boss'], ['boss']], ['pf', 'nebula', ['f'], undefined]]);
+    // A chief without any project still stands alone in the hub.
+    const homeless = assignGalaxies(input([node('a', [['pa', 3]]), node('boss', [], { chief: true })]));
+    expect(homeless.membership.get('boss')).toEqual({ group: null, place: 'hub', rule: 'chief' });
+    expect(homeless.hub).toEqual(['boss']);
+    expect(homeless.groups.every((group) => !group.chiefs)).toBe(true);
+    // The centre group is never parked outside the belt, even when it was marked retired.
+    expect(assignGalaxies(input([node('boss', [['pa', 9]], { chief: true })], { retired: new Set(['pa']) })).groups[0])
+      .toMatchObject({ key: 'pa', retired: false, chiefs: ['boss'] });
     const promoted = assignGalaxies(input([node('f', [['pf', 2]])], { promoted: new Set(['pf']) }));
     expect(promoted.groups[0]).toMatchObject({ key: 'pf', kind: 'galaxy', promoted: true, projectType: '資料夾' });
     // Promoting a git project changes nothing.

@@ -54,8 +54,11 @@ export async function realOverview(vault: string, userData: string): Promise<Rea
     const point = entry && typeof entry === 'object' ? (entry as { 座標?: unknown }).座標 : undefined;
     if (Array.isArray(point) && point.length === 2 && point.every((value) => typeof value === 'number')) existing.set(group, [point[0], point[1]]);
   }
-  const keys = groups.map((group) => group.key);
+  // As ipc-handlers.ts: the chief's project is pinned at the origin and never placed or stored.
+  const center = groups.find((group) => group.chiefs?.length)?.key;
+  const keys = groups.map((group) => group.key).filter((group) => group !== center);
   const positions = placeGalaxies(existing, keys, bridges);
+  if (center) positions.set(center, [0, 0]);
   return {
     map: { enabled: true, groups: groups.map((group) => ({ ...group, position: positions.get(group.key)! })), hub, outer,
       membership: Object.fromEntries(membership), bridges },

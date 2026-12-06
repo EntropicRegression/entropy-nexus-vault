@@ -458,11 +458,15 @@ describe('專案星系(M5e-a,DESIGN.md §6.10)', () => {
   const LIGHT = key('d:/synthetic/lighthouse'), ATLAS = key('d:/synthetic/atlas');
   const pair = (x: string, y: string) => (x < y ? [x, y] : [y, x]);
 
-  it('主星系四層退路、總管在中樞、資料夾是小星雲、舊版缺欄位進外環', async () => {
+  it('主星系四層退路、總管歸到自己的專案(中心群組)、資料夾是小星雲、舊版缺欄位進外環', async () => {
     const snapshot = await new VaultReader(consoleStats, now).read();
     const result = assignGalaxies(snapshot.galaxyInput(new Set())!);
     const place = (n: number) => result.membership.get(id(n));
-    expect(place(1)).toEqual({ group: null, place: 'hub', rule: 'chief' });
+    // User 2026-12-07: the chief joins its own project, which becomes the centre group.
+    expect(place(1)).toMatchObject({ rule: 'chief' });
+    expect(place(1)!.group).not.toBeNull();
+    expect(result.hub).toEqual([]);
+    expect(result.groups.find((group) => group.key === place(1)!.group)!.chiefs).toEqual([id(1)]);
     expect(place(2)).toEqual({ group: OTHER, place: 'galaxy', rule: 'recent-tasks' });
     expect(place(3)).toEqual({ group: SHARED, place: 'nebula', rule: 'recent-project' });
     expect(place(4)).toEqual({ group: null, place: 'outer', rule: 'none' });
@@ -473,7 +477,8 @@ describe('專案星系(M5e-a,DESIGN.md §6.10)', () => {
     // A 4–4 tie goes to the more recent project (earlier in the stats list).
     expect(place(9)).toEqual({ group: OTHER, place: 'galaxy', rule: 'recent-tasks' });
     expect(result.groups.map(({ name, kind, members }) => [name, kind, members.length]).sort()).toEqual([
-      ['app', 'galaxy', 1], ['app', 'galaxy', 2], ['共用庫', 'nebula', 1], ['星圖', 'galaxy', 1], ['燈塔', 'galaxy', 1]]);
+      // The chief is now a member of its own project (one of the two 'app' groups).
+      ['app', 'galaxy', 2], ['app', 'galaxy', 2], ['共用庫', 'nebula', 1], ['星圖', 'galaxy', 1], ['燈塔', 'galaxy', 1]]);
   });
 
   it('連線只用 30 天的「不含總管」紀錄與 90 天的 專案任務數;星雲與同星系不計', async () => {
@@ -554,7 +559,8 @@ describe('專案星系(M5e-a,DESIGN.md §6.10)', () => {
     const snapshot = await new VaultReader(resolve('fixtures/console-sample'), now).read();
     const result = assignGalaxies(snapshot.galaxyInput(new Set())!);
     const group = (nodeId: string) => result.membership.get(nodeId);
-    expect(group('node-chief')).toMatchObject({ place: 'hub' });
+    expect(group('node-chief')).toMatchObject({ rule: 'chief' });
+    expect(result.groups.find((item) => item.key === group('node-chief')!.group)?.chiefs ?? result.hub).toContain('node-chief');
     expect(group('node-orion')).toMatchObject({ group: key('c:/projects/star-app'), place: 'galaxy', rule: 'recent-tasks' });
     expect(group('node-vega')).toMatchObject({ group: key('c:/workspace/shared'), place: 'nebula', rule: 'recent-tasks' });
     expect(group('node-lyra')).toMatchObject({ group: key('d:/repos/lantern-site'), place: 'galaxy' });

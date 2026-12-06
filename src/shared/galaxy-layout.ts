@@ -184,7 +184,10 @@ function ringPositions(order: readonly number[], ringOf: Int32Array, plan: reado
  * radius (never inside the hub's room), and re-centre the whole map on the hub after every step so it never drifts to
  * one side. Deterministic: same input, same steps, same result.
  */
-function clusterPass(xs: Float64Array, ys: Float64Array, edges: readonly Edge[], targetRadius: number) {
+/** A bridge to a pinned group (e.g. the chief's project at the centre): pulls node `i` towards the fixed point. */
+interface Anchor { i: number; x: number; y: number; weight: number }
+
+function clusterPass(xs: Float64Array, ys: Float64Array, edges: readonly Edge[], targetRadius: number, anchors: readonly Anchor[] = []) {
   const n = xs.length;
   const { slot, firstRing, clusterSteps } = galaxyLayout;
   const dx = new Float64Array(n), dy = new Float64Array(n);
@@ -198,6 +201,14 @@ function clusterPass(xs: Float64Array, ys: Float64Array, edges: readonly Edge[],
       if (d <= slot) continue;
       const pull = 0.06 * weight * (d - slot) / d;
       dx[a] += ex * pull; dy[a] += ey * pull; dx[b] -= ex * pull; dy[b] -= ey * pull;
+    }
+    // Bridges to pinned groups pull their partners towards them (the pinned group itself never moves).
+    for (const { i, x, y, weight } of anchors) {
+      const ex = x - xs[i], ey = y - ys[i];
+      const d = Math.hypot(ex, ey) || 1e-6;
+      if (d <= slot) continue;
+      const pull = 0.06 * weight * (d - slot) / d;
+      dx[i] += ex * pull; dy[i] += ey * pull;
     }
     // Every pair: gentle push apart, so unrelated groups leave room between clusters.
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
@@ -254,7 +265,8 @@ function separate(xs: Float64Array, ys: Float64Array, gap: number, hubRoom: numb
 }
 
 /** "Arrange once": every group on rings around the hub, from scratch; deterministic for the same groups and bridges. */
-export function arrangeGalaxies(keys: readonly string[], bridges: readonly GalaxyBridge[]): Map<string, Point2> {
+export function arrangeGalaxies(keys: readonly string[], bridges: readonly GalaxyBridge[],
+  pinned: ReadonlyMap<string, Point2> = new Map()): Map<string, Point2> {
   const list = [...new Set(keys)].sort();
   if (!list.length) return new Map();
   const indexOf = new Map(list.map((key, index) => [key, index]));
@@ -339,7 +351,16 @@ export function arrangeGalaxies(keys: readonly string[], bridges: readonly Galax
   }
   // Cluster pass from the ring, around the outer ring's radius.
   const outer = plan.reduce((most, { radius }) => Math.max(most, radius), 0);
-  if (edges.length) clusterPass(bestX, bestY, edges, Math.max(galaxyLayout.firstRing, outer * 0.85));
+  // Groups pinned in place (the chief's project at the centre, user 2026-12-07) are not arranged but still attract
+  // the groups they collaborate with.
+  const anchors: Anchor[] = [];
+  for (const { a, b, count } of bridges) {
+    const [free, fixed] = indexOf.has(a) && pinned.has(b) ? [a, b] : indexOf.has(b) && pinned.has(a) ? [b, a] : [null, null];
+    if (!free || !fixed) continue;
+    const [x, y] = pinned.get(fixed)!;
+    anchors.push({ i: indexOf.get(free)!, x, y, weight: 1 + Math.log2(Math.max(1, count)) });
+  }
+  if (edges.length || anchors.length) clusterPass(bestX, bestY, edges, Math.max(galaxyLayout.firstRing, outer * 0.85), anchors);
   return new Map(list.map((key, index) => [key, [bestX[index], bestY[index]] as Point2]));
 }
 

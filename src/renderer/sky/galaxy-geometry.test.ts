@@ -182,6 +182,12 @@ describe('星系內部的資料(M5e-b 審查 S1、S4)', () => {
     expect(inside.links).toEqual([data.links[1], data.links[2], data.links[4]]);
   });
 
+  it('總管所在的專案:內部以總管為原點,總管在正中心(使用者 2026-12-07)', () => {
+    const inside = interiorData(data, new Set(['a1', 'a2']), 'p_home', 'a2');
+    expect(inside.crystals.find(({ nodeId }) => nodeId === 'a2')!.position).toEqual([0, 0, 0]);
+    expect(inside.crystals.find(({ nodeId }) => nodeId === 'a1')!.position).toEqual([-100, 60, 200]);
+  });
+
   it('同時參與的專案依代號比對:同名不同專案不合併,共用資料夾加註;沒有連線的專案只能用名稱補上', () => {
     const galaxies = map([group('p_home', [0, 0], ['a1']), group('p_other', [100, 0], ['b1'], 'nebula')]);
     expect(alsoInProjects('a1', 'p_home', '星核', ['星核', '燈塔', '獨立專案'], data.links, galaxies))

@@ -27,6 +27,8 @@ const spacing = pixelsPerUnit * 100;
 const plateSpace = 46;
 const groupGap = 24;
 const hubRadius = 70;
+/** The hub's sun (84px); the chief's project drawn at the centre uses the same size (user 2026-12-07). */
+export const hubSunSize = 84;
 const relaxPasses = 120;
 /**
  * Outer belt (§6.10.2 point 4, revised): an ellipse around the outermost galaxy edges — 0.9 spacing left/right, 40px
@@ -62,8 +64,11 @@ export interface WorldLayout {
 export function worldLayout(map: EnabledMap): WorldLayout {
   const sizes = new Map(map.groups.map((group) => [group.key,
     (group.kind === 'galaxy' ? diameterOf(group.members.length, 1) : nebulaSize.width) * (group.retired ? retiredScale : 1)]));
+  // The chief's project is pinned at the centre as the hub (user 2026-12-07).
+  const centerGroup = map.groups.find((group) => group.chiefs?.length);
+  if (centerGroup) sizes.set(centerGroup.key, hubSunSize);
   // Retired groups (§6.10.3) do not take part in the inner arrangement; they sit on a ring outside the belt.
-  const keys = map.groups.filter((group) => !group.retired).map((group) => group.key);
+  const keys = map.groups.filter((group) => !group.retired && group !== centerGroup).map((group) => group.key);
   const points = new Map(map.groups.map((group) => [group.key, { x: group.position[0] * pixelsPerUnit, y: group.position[1] * pixelsPerUnit }]));
   for (let pass = 0; pass < relaxPasses; pass++) {
     let moved = false;
@@ -82,7 +87,7 @@ export function worldLayout(map: EnabledMap): WorldLayout {
         moved = true;
       }
     }
-    if (map.hub.length) {
+    if (map.hub.length || centerGroup) {
       for (const key of keys) {
         const point = points.get(key)!;
         let dx = point.x, dy = point.y;
@@ -104,11 +109,11 @@ export function worldLayout(map: EnabledMap): WorldLayout {
   for (const group of map.groups) {
     if (group.retired) continue;
     const size = sizes.get(group.key)!;
-    const point = points.get(group.key)!;
+    const point = group === centerGroup ? { x: 0, y: 0 } : points.get(group.key)!;
     const center = { x: Math.round(point.x * 10) / 10, y: Math.round(point.y * 10) / 10 };
     edge.x = Math.max(edge.x, Math.abs(center.x) + size / 2);
     edge.y = Math.max(edge.y, Math.abs(center.y) + size / 2 + plateSpace);
-    groups.set(group.key, { key: group.key, center, size, ring: group.kind === 'galaxy' ? size * outerRingShare : size / 2 });
+    groups.set(group.key, { key: group.key, center, size, ring: group === centerGroup || group.kind !== 'galaxy' ? size / 2 : size * outerRingShare });
   }
   const beltRadius = { x: Math.round(Math.max(beltMin.x, edge.x + beltGap.x)), y: Math.round(Math.max(beltMin.y, edge.y + beltGap.y)) };
   const retired = map.groups.filter((group) => group.retired).sort((x, y) => (x.key < y.key ? -1 : 1));

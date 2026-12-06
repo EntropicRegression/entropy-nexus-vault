@@ -120,7 +120,7 @@ export function GalaxyMinimap({ layout, map, camera, viewport, rect, brightness,
             : <ellipse cx={x} cy={y} rx={r * 1.2} ry={r * 0.7} className={styles.miniNebula} />}
         </g>;
       })}
-      {map.hub.length > 0 && <path data-minimap-hub="" className={styles.miniHub}
+      {(map.hub.length > 0 || map.groups.some((group) => group.chiefs?.length)) && <path data-minimap-hub="" className={styles.miniHub}
         d={'M' + hub.x + ' ' + (hub.y - 4.5) + ' L' + (hub.x + 1.3) + ' ' + (hub.y - 1.3) + ' L' + (hub.x + 4.5) + ' ' + hub.y + ' L' + (hub.x + 1.3) + ' ' + (hub.y + 1.3) +
           ' L' + hub.x + ' ' + (hub.y + 4.5) + ' L' + (hub.x - 1.3) + ' ' + (hub.y + 1.3) + ' L' + (hub.x - 4.5) + ' ' + hub.y + ' L' + (hub.x - 1.3) + ' ' + (hub.y - 1.3) + ' Z'} />}
       <rect ref={rect} className={styles.miniView} data-minimap-view="" x={box.minX * t.scale + t.x} y={box.minY * t.scale + t.y}

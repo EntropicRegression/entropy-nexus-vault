@@ -58,8 +58,11 @@ export function overviewInputs(map: EnabledMap): OverviewInputs {
  */
 export function withArrangedPositions(map: EnabledMap): EnabledMap {
   const keys = map.groups.map((group) => group.key);
-  const active = map.groups.filter((group) => !group.retired).map((group) => group.key);
-  const positions = placeGalaxies(arrangeGalaxies(active, map.bridges), keys, map.bridges);
+  const center = map.groups.find((group) => group.chiefs?.length)?.key;
+  const active = map.groups.filter((group) => !group.retired && group.key !== center).map((group) => group.key);
+  const pinned = new Map<string, Point2>(center ? [[center, [0, 0]]] : []);
+  const positions = new Map(placeGalaxies(arrangeGalaxies(active, map.bridges, pinned), keys.filter((key) => key !== center), map.bridges));
+  if (center) positions.set(center, [0, 0]);
   return { ...map, groups: map.groups.map((group) => ({ ...group, position: positions.get(group.key)! })) };
 }
 

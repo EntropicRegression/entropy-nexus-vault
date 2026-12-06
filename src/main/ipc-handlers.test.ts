@@ -296,7 +296,11 @@ describe('主程序 IPC 來源驗證', () => {
     }
     const map = await invoke('listGalaxies');
     if (!map.enabled) throw new Error('galaxies should be enabled');
-    expect(map.hub).toEqual(['0b6f1c2e-0000-4000-8000-000000000001']);
+    // The chief's project sits at the centre (user 2026-12-07), fixed at the origin.
+    expect(map.hub).toEqual([]);
+    const center = map.groups.find((group) => group.chiefs?.length)!;
+    expect(center.chiefs).toEqual(['0b6f1c2e-0000-4000-8000-000000000001']);
+    expect(center.position).toEqual([0, 0]);
     expect(map.groups.filter(({ kind }) => kind === 'galaxy')).toHaveLength(4);
     expect(map.groups.find(({ name }) => name === '共用庫')).toMatchObject({ kind: 'nebula', projectType: '資料夾', promoted: false });
     for (const group of map.groups) {

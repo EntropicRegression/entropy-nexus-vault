@@ -263,9 +263,9 @@ export class GalaxyLayoutStore extends VaultJsonStore<LayoutEntry> {
    * when they come back. The replaced positions are kept for restore().
    */
   arrange(key: string, groups: readonly string[], bridges: readonly GalaxyBridge[],
-    retired: ReadonlySet<string> = new Set()): Promise<ReadonlyMap<string, Point2>> {
+    retired: ReadonlySet<string> = new Set(), pinned: ReadonlyMap<string, Point2> = new Map()): Promise<ReadonlyMap<string, Point2>> {
     return this.run(async (writable) => {
-      const arranged = placeGalaxies(arrangeGalaxies(groups.filter((group) => !retired.has(group)), bridges), groups, bridges);
+      const arranged = placeGalaxies(arrangeGalaxies(groups.filter((group) => !retired.has(group)), bridges, pinned), groups, bridges);
       if (vaultKey.test(key)) {
         const time = new Date(this.now()).toISOString();
         const entry = this.entry(key);

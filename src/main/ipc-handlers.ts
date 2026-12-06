@@ -121,9 +121,13 @@ export function registerVaultIpc(getWindow: () => BrowserWindow | null) {
     const input = context.snapshot.galaxyInput(await galaxySettings.promoted(key), await galaxyRetired.retired(key));
     if (!input) return { enabled: false };
     const { groups, hub, outer, membership, bridges } = assignGalaxies(input);
-    const keys = groups.map((group) => group.key);
+    // The chief's project sits at the hub's place (user 2026-12-07): it is fixed at the origin, never stored or arranged.
+    const center = groups.find((group) => group.chiefs?.length)?.key;
+    const keys = groups.map((group) => group.key).filter((group) => group !== center);
     const retired = new Set(groups.filter((group) => group.retired).map((group) => group.key));
-    const positions = arrange ? await galaxyLayout.arrange(key, keys, bridges, retired) : await galaxyLayout.positions(key, keys, bridges);
+    const pinned = new Map<string, [number, number]>(center ? [[center, [0, 0]]] : []);
+    const positions = new Map(arrange ? await galaxyLayout.arrange(key, keys, bridges, retired, pinned) : await galaxyLayout.positions(key, keys, bridges));
+    if (center) positions.set(center, [0, 0]);
     return {
       enabled: true,
       groups: groups.map((group) => ({ ...group, position: positions.get(group.key)! })),

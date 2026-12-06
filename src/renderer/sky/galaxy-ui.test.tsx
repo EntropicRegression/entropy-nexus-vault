@@ -125,6 +125,23 @@ describe('專案星系畫面(M5e-b)', () => {
     expect(host.textContent).not.toMatch(/[a-z]:[\\/]|p_[a-f0-9]{24}/i);
   });
 
+  it('總管不抽離:總管所在的專案用中樞的恆星畫在正中央,點了飛入(使用者 2026-12-07)', async () => {
+    vault.listGalaxies.mockResolvedValue(galaxyMap({
+      hub: [],
+      groups: galaxyMap().groups.map((group) => group.key === A ? { ...group, members: ['a1', 'a2', 'boss'], chiefs: ['boss'] } : group),
+      membership: { ...galaxyMap().membership, boss: { group: A, place: 'galaxy', rule: 'chief' } },
+    }));
+    await render();
+    expect(q('[data-galaxy-hub]')).toBeNull();
+    const center = q<HTMLButtonElement>('[data-center-group]')!;
+    expect(center.dataset.group).toBe(A);
+    expect(center.querySelector('[class*="sun"]')).not.toBeNull();
+    expect(center.getAttribute('aria-label')).toBe('總管中樞 總管,所在專案 阿爾法,3 節點(3 活躍 / 0 封存),按下飛入');
+    expect(host.querySelectorAll('[data-group="' + A + '"]')).toHaveLength(1);
+    await act(async () => center.click());
+    expect(q('[data-galaxy-announcement]')!.textContent).toBe('進入〈阿爾法〉星系');
+  });
+
   it('飛入:550ms、其他層淡出、內部只有該星系水晶、焦點到返回鈕;Esc 飛回並把焦點還給星系', async () => {
     await render();
     await act(async () => q<HTMLButtonElement>('[data-group="' + A + '"]')!.click());

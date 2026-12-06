@@ -40,6 +40,11 @@ export interface GalaxyGroup {
   key: string; name: string; kind: GroupKind; projectType: ProjectType; promoted: boolean; members: string[];
   /** Marked retired by the user (DESIGN.md §6.10.3): placed outside the outer belt, links shown only on hover. Older fixtures omit it. */
   retired?: boolean;
+  /**
+   * The chief's own project (user 2026-12-07): it takes the hub's place at the centre of the overview, drawn with the
+   * hub's sun, and the chief sits at the centre inside it. Lists the chief node IDs in it; absent on other groups.
+   */
+  chiefs?: string[];
 }
 
 export interface GalaxyBridge {
@@ -102,10 +107,22 @@ export function assignGalaxies(input: GalaxyInput): GalaxyAssignment {
   const members = new Map<string, string[]>();
   const hub: string[] = [];
   const outer: string[] = [];
+  // The chief joins its own home project, and the first chief's project becomes the centre group (user 2026-12-07).
+  // A chief without any project stays alone in the hub as before.
+  let center: string | null = null;
+  const chiefsOf = new Map<string, string[]>();
   for (const node of input.nodes) {
     if (node.chief) {
-      membership.set(node.nodeId, { group: null, place: 'hub', rule: 'chief' });
-      hub.push(node.nodeId);
+      const home = homeProject(node, input.projects).key;
+      if (!home) {
+        membership.set(node.nodeId, { group: null, place: 'hub', rule: 'chief' });
+        hub.push(node.nodeId);
+        continue;
+      }
+      center ??= home;
+      chiefsOf.set(home, [...(chiefsOf.get(home) ?? []), node.nodeId]);
+      membership.set(node.nodeId, { group: home, place: kindOf(input.projects.get(home)!, input.promoted), rule: 'chief' });
+      members.set(home, [...(members.get(home) ?? []), node.nodeId]);
       continue;
     }
     const { key, rule } = homeProject(node, input.projects);
@@ -122,14 +139,19 @@ export function assignGalaxies(input: GalaxyInput): GalaxyAssignment {
   // Only groups with members are drawn; the order is stable (by key).
   const groups: GalaxyGroup[] = [...members].sort(([x], [y]) => (x < y ? -1 : 1)).map(([key, ids]) => {
     const project = input.projects.get(key)!;
+    const atCenter = key === center;
     return { key, name: project.name, kind: kindOf(project, input.promoted), projectType: project.type,
-      promoted: project.type !== 'git' && input.promoted.has(key), members: ids, retired: input.retired?.has(key) ?? false };
+      promoted: project.type !== 'git' && input.promoted.has(key), members: ids,
+      // The centre group is never parked outside the belt, even if it was marked retired.
+      retired: !atCenter && (input.retired?.has(key) ?? false),
+      ...(atCenter ? { chiefs: chiefsOf.get(key) ?? [] } : {}) };
   });
 
   // Bridges join galaxies only; nebulae, the outer belt and the hub never count.
+  // The chief now lives in its own project but still never counts towards bridges (its delegations go everywhere).
   const galaxyOf = (nodeId: string) => {
     const place = membership.get(nodeId);
-    return place?.place === 'galaxy' ? place.group : null;
+    return place?.place === 'galaxy' && place.rule !== 'chief' ? place.group : null;
   };
   const tally = new Map<string, { delegations: number; meetings: number; dual: number }>();
   const add = (x: string, y: string, field: 'delegations' | 'meetings' | 'dual', amount: number) => {
@@ -154,7 +176,7 @@ export function assignGalaxies(input: GalaxyInput): GalaxyAssignment {
   };
   for (const node of input.nodes) {
     // Only nodes that live in a galaxy count; nebula and outer-belt nodes do not (DESIGN.md §6.10).
-    if (membership.get(node.nodeId)?.place !== 'galaxy') continue;
+    if (membership.get(node.nodeId)?.place !== 'galaxy' || node.chief) continue;
     const total = node.projects.reduce((sum, { recentTasks }) => sum + (recentTasks ?? 0), 0);
     if (!total) continue;
     const resident = [...new Set(node.projects.filter(({ key, recentTasks }) => isGalaxy(key) && (recentTasks ?? 0) / total >= dualShare)

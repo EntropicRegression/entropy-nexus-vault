@@ -270,7 +270,7 @@ export function galaxyExits(map: EnabledMap, key: string, links: readonly Crysta
  * that project, so the lines and labels carry nothing (M5e-b review S1). Links for another shared project stay.
  * The match is by project key, so a different project with the same name is kept.
  */
-export function interiorData(data: CrystalList, members: ReadonlySet<string>, groupKey: string): CrystalList {
+export function interiorData(data: CrystalList, members: ReadonlySet<string>, groupKey: string, centerNode?: string | null): CrystalList {
   const crystals = data.crystals.filter((node) => members.has(node.nodeId));
   const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
   for (const { position } of crystals) {
@@ -279,7 +279,9 @@ export function interiorData(data: CrystalList, members: ReadonlySet<string>, gr
       high[axis] = Math.max(high[axis], position[axis]);
     }
   }
-  const middle = crystals.length ? low.map((value, axis) => (value + high[axis]) / 2) : [0, 0, 0];
+  // Inside the chief's project the chief sits at the very centre (user 2026-12-07); elsewhere the members' box is centred.
+  const chief = centerNode ? crystals.find((node) => node.nodeId === centerNode) : undefined;
+  const middle = chief ? [...chief.position] : crystals.length ? low.map((value, axis) => (value + high[axis]) / 2) : [0, 0, 0];
   return {
     ...data,
     crystals: crystals.map((node) => ({ ...node, position: [node.position[0] - middle[0], node.position[1] - middle[1],

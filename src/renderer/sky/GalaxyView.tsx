@@ -157,6 +157,8 @@ export function GalaxyView({ map, data, active, reduced, clock, selected, onSele
   /** Where a node lives, for search results. */
   const placeOf = (nodeId: string) => {
     if (map.hub.includes(nodeId)) return '總管中樞';
+    const chiefHome = map.groups.find((group) => group.chiefs?.includes(nodeId));
+    if (chiefHome) return '總管中樞 · ' + chiefHome.name;
     const key = map.membership[nodeId]?.group;
     const group = key ? map.groups.find((item) => item.key === key) : undefined;
     if (group) return (group.kind === 'nebula' ? '共用資料夾 · ' : '星系 · ') + group.name;
@@ -486,7 +488,9 @@ export function GalaxyView({ map, data, active, reduced, clock, selected, onSele
   const svgBox = layout.bounds;
 
   const members = useMemo(() => new Set(shown ? map.groups.find((group) => group.key === shown)?.members ?? [] : []), [shown, map.groups]);
-  const inside = useMemo<CrystalList>(() => interiorData(data, members, shown ?? ''), [data, members, shown]);
+  // Inside the chief's project (the centre group) the chief sits at the very centre (user 2026-12-07).
+  const centerChief = shown ? map.groups.find((group) => group.key === shown)?.chiefs?.[0] ?? null : null;
+  const inside = useMemo<CrystalList>(() => interiorData(data, members, shown ?? '', centerChief), [data, members, shown, centerChief]);
   const exits = useMemo(() => shown ? galaxyExits(map, shown, data.links, names) : [], [map, shown, data.links, names]);
 
   function showToast(text: string, undo?: () => void) {
@@ -612,6 +616,9 @@ export function GalaxyView({ map, data, active, reduced, clock, selected, onSele
   const anchor = (x: number, y: number, graphicHeight: number) =>
     'translate(' + x.toFixed(1) + 'px, ' + y.toFixed(1) + 'px) translate(-50%, ' + (-(graphicHeight / 2 + 2)).toFixed(1) + 'px)';
   const hubNames = map.hub.map((id) => names.get(id) ?? '總管');
+  /** The chief's own project, drawn at the centre with the hub's sun (user 2026-12-07). */
+  const centerGroup = map.groups.find((group) => group.chiefs?.length);
+  const centerChiefNames = (centerGroup?.chiefs ?? []).map((id) => names.get(id) ?? '總管');
   const retiredKeys = new Set(map.groups.filter((group) => group.retired).map((group) => group.key));
   const canRetire = Boolean(window.vault.setGalaxyRetired);
   const insideOverview = target === null;
@@ -650,7 +657,7 @@ export function GalaxyView({ map, data, active, reduced, clock, selected, onSele
             <path d={curve.path} className={styles.bridgeHit} onMouseEnter={show} onMouseMove={show} onMouseLeave={() => setTip(null)} />
           </g>;
         })}
-        {chiefHover && map.groups.filter((group) => group.kind === 'galaxy').map((group) => {
+        {chiefHover && map.groups.filter((group) => group.kind === 'galaxy' && group !== centerGroup).map((group) => {
           const point = placed.groups.get(group.key)!;
           return <line key={group.key} x1={0} y1={0} x2={point.center.x} y2={point.center.y} className={styles.command} data-command="" />;
         })}
@@ -667,9 +674,24 @@ export function GalaxyView({ map, data, active, reduced, clock, selected, onSele
         <span className={styles.plate}>總管中樞 · {hubNames.join('、')}</span>
       </button>}
 
+      {centerGroup && (() => {
+        const active = centerGroup.members.filter((id) => statusOf.get(id) !== '封存').length;
+        const counts = centerGroup.members.length + ' 節點(' + active + ' 活躍 / ' + (centerGroup.members.length - active) + ' 封存)';
+        const lit = filterView?.groups.get(centerGroup.key);
+        const enter = () => { setChiefHover(true); setHoverGroup(centerGroup.key); };
+        const leave = () => { setChiefHover(false); setHoverGroup(null); };
+        return <button type="button" className={styles.hub} data-group={centerGroup.key} data-kind="center" data-center-group=""
+          data-dimmed={lit && lit.count === 0 ? '' : undefined} style={{ transform: anchor(0, 0, 84) }}
+          aria-label={'總管中樞 ' + centerChiefNames.join('、') + ',所在專案 ' + centerGroup.name + ',' + counts + ',按下飛入'}
+          onMouseEnter={enter} onMouseLeave={leave} onFocus={enter} onBlur={leave} onClick={() => onTarget(centerGroup.key)}>
+          <span className={styles.sun} aria-hidden="true"><span>✦</span></span>
+          <span className={styles.plate}><strong>總管中樞 · {centerChiefNames.join('、')}</strong><small>{centerGroup.name} · {counts}</small></span>
+        </button>;
+      })()}
+
       {map.groups.map((group) => {
         const point = placed.groups.get(group.key);
-        if (!point) return null;
+        if (!point || group === centerGroup) return null;
         const active = group.members.filter((id) => statusOf.get(id) !== '封存').length;
         const archived = group.members.length - active;
         const counts = group.members.length + ' 節點(' + active + ' 活躍 / ' + archived + ' 封存)';
