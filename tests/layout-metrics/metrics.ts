@@ -45,6 +45,11 @@ export interface LayoutMetrics {
   quadrants: [number, number, number, number];
   /** Coefficient of variation of the distances to the hub: 0 = all on one ring. */
   radialSpread: number | null;
+  /**
+   * Mean distance of pairs joined by an edge ÷ mean distance of pairs that are not (user 2026-12-07 「關係密的節點離
+   * 比較近」): lower = collaborators sit closer together than unrelated groups. null without both kinds of pair.
+   */
+  clusterRatio: number | null;
 }
 
 const EPS = 1e-9;
@@ -155,11 +160,19 @@ export function measureLayout({ nodes, edges, hub = { id: 'hub', x: 0, y: 0, r: 
     const deviation = Math.sqrt(radii.reduce((sum, value) => sum + (value - mean) ** 2, 0) / radii.length);
     radialSpread = mean > EPS ? deviation / mean : 0;
   }
+  const pairKey = (a: string, b: string) => (a < b ? a + '|' + b : b + '|' + a);
+  const linked = new Set(edges.map(({ a, b }) => pairKey(a, b)));
+  let joined = 0, joinedCount = 0, apart = 0, apartCount = 0;
+  for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) {
+    const d = Math.hypot(nodes[i].x - nodes[j].x, nodes[i].y - nodes[j].y);
+    if (linked.has(pairKey(nodes[i].id, nodes[j].id))) { joined += d; joinedCount++; } else { apart += d; apartCount++; }
+  }
+  const clusterRatio = joinedCount && apartCount && apart > 0 ? (joined / joinedCount) / (apart / apartCount) : null;
   return {
     groups: nodes.length, edges: edges.length,
     edgeCrossings: edgeCrossings(edges),
     edgeThroughNodes: edgeThroughNodes(edges, [...nodes, ...obstacles, ...(hub.r > 0 ? [hub] : [])]),
     minCenterDistance, minClearance, overlaps, directionBias, largestGapDeg,
-    idealGapDeg: angles.length ? 360 / angles.length : null, quadrants, radialSpread,
+    idealGapDeg: angles.length ? 360 / angles.length : null, quadrants, radialSpread, clusterRatio,
   };
 }

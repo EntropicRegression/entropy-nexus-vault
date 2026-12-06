@@ -346,7 +346,7 @@ describe('專案星系畫面(M5e-b)', () => {
     await render();
     await act(async () => q<HTMLButtonElement>('[data-arrange]')!.click());
     expect(q('[data-arrange-text]')!.textContent).toBe(arrangeText);
-    expect(arrangeText).toBe('以總管中樞為中心,把所有專案重新排成一圈(專案多時分成幾圈,合作多的在內圈),並盡量讓連線不交叉、不穿過其他專案。'
+    expect(arrangeText).toBe('以總管中樞為中心重新排列所有專案:合作密切的專案聚在一起,沒有關係的拉開距離,整體平均圍繞中樞,並盡量讓連線不交叉、不穿過其他專案。'
       + '退役的專案仍在外圍。目前不在星圖上的專案(暫時沒有成員)位置會一併清除,之後它們再出現時會重新放置。之後可以按「還原上一次排版」回到整理前的位置。');
     expect([...q('[data-galaxy-dialog]')!.querySelectorAll('button')].map((item) => item.textContent)).toEqual(['取消', '整理']);
     expect(vault.arrangeGalaxies).not.toHaveBeenCalled();

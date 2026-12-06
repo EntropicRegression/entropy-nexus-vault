@@ -39,6 +39,12 @@ describe('星圖排版量測(白板 #60,docs/星圖排版量測.md)', () => {
     expect(oneSide.minClearance).toBeLessThan(0);
   });
 
+  it('群集比:有連線的一對比沒有連線的近,數字就小於 1', () => {
+    const a = node('a', 0, 0), b = node('b', 50, 0), c = node('c', 500, 0);
+    expect(measureLayout({ nodes: [a, b, c], edges: [line(a, b)] }).clusterRatio).toBeCloseTo(50 / ((500 + 450) / 2), 6);
+    expect(measureLayout({ nodes: [a, b], edges: [] }).clusterRatio).toBeNull();
+  });
+
   it('中樞與障礙物(退役群)也算進「穿過節點」,但不算進距離與角度', () => {
     const a = node('a', -200, 0), b = node('b', 200, 0);
     const metrics = measureLayout({ nodes: [a, b], edges: [line(a, b)], hub: node('hub', 0, 0, 70), obstacles: [node('x', 100, 5, 20)] });

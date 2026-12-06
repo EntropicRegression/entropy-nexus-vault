@@ -46,7 +46,7 @@ describe('星系座標:環繞中樞(DESIGN.md §6.10,白板 #59)', () => {
     expect(placeGalaxies(new Map(), list, bridges)).toEqual(placeGalaxies(new Map(), [...list].reverse(), bridges));
   });
 
-  it('16 個以內排成一圈:到中樞等距、相鄰等角、方向平衡、不重疊', () => {
+  it('沒有合作時 16 個以內排成一圈:到中樞等距、相鄰等角、方向平衡、不重疊', () => {
     for (const count of [3, 8, 12, 16]) {
       const arranged = [...arrangeGalaxies(keys(count), []).values()];
       const r = radius(arranged[0]);
@@ -58,17 +58,37 @@ describe('星系座標:環繞中樞(DESIGN.md §6.10,白板 #59)', () => {
     }
   });
 
-  it('數量多時分成幾圈,合作最多的在內圈;各圈仍平均環繞、不重疊', () => {
+  it('數量多時從多圈起步;合作密切的群聚在一起,不重疊、整體不偏一側(使用者 2026-12-07 群集)', () => {
     const list = keys(40);
-    const bridges = [bridge('p_39', 'p_38', 20), bridge('p_39', 'p_37', 15), bridge('p_10', 'p_11', 1)];
+    const bridges = [bridge('p_39', 'p_38', 20), bridge('p_39', 'p_37', 15), bridge('p_38', 'p_37', 9), bridge('p_10', 'p_11', 1)];
     const plan = ringPlan(40);
     expect(plan.length).toBeGreaterThan(1);
     expect(plan.reduce((sum, ring) => sum + ring.size, 0)).toBe(40);
     const arranged = arrangeGalaxies(list, bridges);
-    const inner = plan[0].radius;
-    for (const key of ['p_39', 'p_38', 'p_37']) expect(radius(arranged.get(key)!)).toBeCloseTo(inner, 1);
+    for (const [a, b] of [['p_39', 'p_38'], ['p_39', 'p_37'], ['p_38', 'p_37']]) {
+      expect(distance(arranged.get(a)!, arranged.get(b)!)).toBeLessThan(slot * 1.6);
+    }
     noOverlap(arranged.values());
-    expect(directionBias([...arranged.values()])).toBeLessThan(0.05);
+    expect(directionBias([...arranged.values()])).toBeLessThan(0.1);
+  });
+
+  it('群集:同隊(密切合作)彼此比跨隊近得多', () => {
+    const list = keys(12);
+    const bridges: GalaxyBridge[] = [];
+    for (let team = 0; team < 3; team++) {
+      const members = list.slice(team * 4, team * 4 + 4);
+      for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) bridges.push(bridge(members[i], members[j], 6));
+    }
+    const arranged = arrangeGalaxies(list, bridges);
+    const team = (key: string) => Math.floor(Number(key.slice(2)) / 4);
+    let inside = 0, insideCount = 0, across = 0, acrossCount = 0;
+    for (let i = 0; i < 12; i++) for (let j = i + 1; j < 12; j++) {
+      const d = distance(arranged.get(list[i])!, arranged.get(list[j])!);
+      if (team(list[i]) === team(list[j])) { inside += d; insideCount++; } else { across += d; acrossCount++; }
+    }
+    expect(inside / insideCount).toBeLessThan(0.6 * across / acrossCount);
+    noOverlap(arranged.values());
+    expect(directionBias([...arranged.values()])).toBeLessThan(0.1);
   });
 
   it('排出交叉最少的順序:四個成環的群不交叉,星橋不穿過中樞', () => {

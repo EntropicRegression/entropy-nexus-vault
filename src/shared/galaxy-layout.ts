@@ -36,6 +36,13 @@ export const galaxyLayout = {
   singleRingMax: 16,
   /** Directions tried per ring when placing a new group. */
   placeSteps: 72,
+  /**
+   * Extra room per group (× slot) shared out to the gaps between groups that collaborate little, so close
+   * collaborators cluster (user 2026-12-07). 0 would space every ring evenly.
+   */
+  clusterRoom: 0.9,
+  /** Spring steps of the cluster pass after the ring order is chosen. */
+  clusterSteps: 300,
 } as const;
 
 const round = (value: number) => Math.round(value * 100) / 100;
@@ -125,31 +132,125 @@ function cost(xs: Float64Array, ys: Float64Array, edges: readonly Edge[]): numbe
 // --- ring arrangement ---------------------------------------------------------------------------------------------
 
 /**
- * Coordinates for groups (by index) in this circular order, each on its ring, evenly spaced and rotated to follow the
- * order. members[ring] lists the indices on that ring; `place` is scratch space (index → position in the order).
+ * Coordinates for groups (by index) in this circular order, each on its ring, rotated to follow the order. Spacing is
+ * not even (user 2026-12-07: 「關係密的節點離比較近,有點像群集的感覺」): every neighbour pair keeps at least one
+ * slot, and a pool of extra room (clusterRoom × slot per group) goes to the gaps between groups that collaborate
+ * little, so close collaborators form tight clusters with clear space between clusters. `affinity` holds bridge counts
+ * (n × n); `place` is scratch space (index → position in the order).
  */
 function ringPositions(order: readonly number[], ringOf: Int32Array, plan: readonly { radius: number; size: number }[],
-  xs: Float64Array, ys: Float64Array, place: Int32Array) {
+  affinity: Float64Array, xs: Float64Array, ys: Float64Array, place: Int32Array) {
   const n = order.length;
+  const { slot, ringGap, clusterRoom } = galaxyLayout;
   for (let index = 0; index < n; index++) place[order[index]] = index;
-  plan.forEach(({ radius }, ring) => {
+  let inner = 0;
+  plan.forEach((_, ring) => {
     const members: number[] = [];
     for (const node of order) if (ringOf[node] === ring) members.push(node);
     const m = members.length;
     if (!m) return;
-    // Where each member would sit on a single ring in this order; the ring's even spacing is rotated to match.
+    // Gap after each member: one slot, plus a share of the pool that grows as the pair's collaboration shrinks.
+    const looseness = new Float64Array(m);
+    let looseTotal = 0;
+    for (let k = 0; k < m; k++) {
+      const count = m > 1 ? affinity[members[k] * n + members[(k + 1) % m]] : 0;
+      looseness[k] = 1 / (1 + count) ** 2;
+      looseTotal += looseness[k];
+    }
+    const pool = m * slot * clusterRoom;
+    const circumference = m * slot + pool;
+    const radius = Math.max(galaxyLayout.firstRing, circumference / TAU, inner ? inner + ringGap : 0);
+    inner = radius;
+    const share = new Float64Array(m);
+    for (let k = 1; k < m; k++) share[k] = share[k - 1] + (slot + pool * looseness[k - 1] / looseTotal) / circumference;
+    // Rotate so the members sit near where they would on a single ring in this order.
     let sx = 0, sy = 0;
     for (let k = 0; k < m; k++) {
-      const angle = -Math.PI / 2 + TAU * place[members[k]] / n - TAU * k / m;
+      const angle = -Math.PI / 2 + TAU * place[members[k]] / n - TAU * share[k];
       sx += Math.cos(angle); sy += Math.sin(angle);
     }
     const start = Math.hypot(sx, sy) < 1e-9 ? -Math.PI / 2 + TAU * place[members[0]] / n : Math.atan2(sy, sx);
     for (let k = 0; k < m; k++) {
-      const angle = start + TAU * k / m;
+      const angle = start + TAU * share[k];
       xs[members[k]] = round(Math.cos(angle) * radius);
       ys[members[k]] = round(Math.sin(angle) * radius);
     }
   });
+}
+
+/**
+ * Cluster pass (user 2026-12-07): starting from the ring, a fixed number of spring steps pull collaborators together
+ * (stronger for more collaboration), keep every pair at least one slot apart, softly hold groups around the ring
+ * radius (never inside the hub's room), and re-centre the whole map on the hub after every step so it never drifts to
+ * one side. Deterministic: same input, same steps, same result.
+ */
+function clusterPass(xs: Float64Array, ys: Float64Array, edges: readonly Edge[], targetRadius: number) {
+  const n = xs.length;
+  const { slot, firstRing, clusterSteps } = galaxyLayout;
+  const dx = new Float64Array(n), dy = new Float64Array(n);
+  for (let step = 0; step < clusterSteps; step++) {
+    const cool = 1 - step / clusterSteps;
+    dx.fill(0); dy.fill(0);
+    // Springs along bridges: pull towards one slot apart, harder for more collaboration.
+    for (const { a, b, weight } of edges) {
+      const ex = xs[b] - xs[a], ey = ys[b] - ys[a];
+      const d = Math.hypot(ex, ey) || 1e-6;
+      if (d <= slot) continue;
+      const pull = 0.06 * weight * (d - slot) / d;
+      dx[a] += ex * pull; dy[a] += ey * pull; dx[b] -= ex * pull; dy[b] -= ey * pull;
+    }
+    // Every pair: gentle push apart, so unrelated groups leave room between clusters.
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+      const ex = xs[j] - xs[i], ey = ys[j] - ys[i];
+      const d = Math.hypot(ex, ey) || 1e-6;
+      const push = 1800 / (d * d) / d;
+      dx[i] -= ex * push; dy[i] -= ey * push; dx[j] += ex * push; dy[j] += ey * push;
+    }
+    // Soft hold around the ring radius.
+    for (let i = 0; i < n; i++) {
+      const r = Math.hypot(xs[i], ys[i]) || 1e-6;
+      const hold = 0.02 * (targetRadius - r) / r;
+      dx[i] += xs[i] * hold; dy[i] += ys[i] * hold;
+    }
+    const limit = 12 * cool + 1;
+    let cx = 0, cy = 0;
+    for (let i = 0; i < n; i++) {
+      const length = Math.hypot(dx[i], dy[i]);
+      const scale = length > limit ? limit / length : 1;
+      xs[i] += dx[i] * scale; ys[i] += dy[i] * scale;
+      cx += xs[i]; cy += ys[i];
+    }
+    // Re-centre on the hub so the map stays balanced around it.
+    cx /= n; cy /= n;
+    for (let i = 0; i < n; i++) { xs[i] -= cx; ys[i] -= cy; }
+    separate(xs, ys, slot, firstRing);
+  }
+  for (let pass = 0; pass < 30; pass++) if (!separate(xs, ys, slot, firstRing)) break;
+  for (let i = 0; i < n; i++) { xs[i] = round(xs[i]); ys[i] = round(ys[i]); }
+}
+
+/** Pushes overlapping pairs apart and groups out of the hub's room; returns whether anything moved. */
+function separate(xs: Float64Array, ys: Float64Array, gap: number, hubRoom: number): boolean {
+  const n = xs.length;
+  let moved = false;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    const ex = xs[j] - xs[i], ey = ys[j] - ys[i];
+    let d = Math.hypot(ex, ey);
+    if (d >= gap) continue;
+    const ux = d > 1e-6 ? ex / d : Math.cos(i + j), uy = d > 1e-6 ? ey / d : Math.sin(i + j);
+    if (d < 1e-6) d = 0;
+    const push = (gap - d) / 2 + 0.01;
+    xs[i] -= ux * push; ys[i] -= uy * push; xs[j] += ux * push; ys[j] += uy * push;
+    moved = true;
+  }
+  for (let i = 0; i < n; i++) {
+    const r = Math.hypot(xs[i], ys[i]);
+    if (r >= hubRoom) continue;
+    const ux = r > 1e-6 ? xs[i] / r : Math.cos(i), uy = r > 1e-6 ? ys[i] / r : Math.sin(i);
+    xs[i] = ux * (hubRoom + 0.01); ys[i] = uy * (hubRoom + 0.01);
+    moved = true;
+  }
+  return moved;
 }
 
 /** "Arrange once": every group on rings around the hub, from scratch; deterministic for the same groups and bridges. */
@@ -160,6 +261,12 @@ export function arrangeGalaxies(keys: readonly string[], bridges: readonly Galax
   const usable = bridges.filter(({ a, b }) => indexOf.has(a) && indexOf.has(b) && a !== b);
   const weights = collaboration(usable);
   const edges: Edge[] = usable.map(({ a, b, count }) => ({ a: indexOf.get(a)!, b: indexOf.get(b)!, weight: 1 + Math.log2(Math.max(1, count)) }));
+  const affinity = new Float64Array(list.length * list.length);
+  for (const { a, b, count } of usable) {
+    const i = indexOf.get(a)!, j = indexOf.get(b)!;
+    affinity[i * list.length + j] += count;
+    affinity[j * list.length + i] += count;
+  }
   const total = (key: string) => [...(weights.get(key)?.values() ?? [])].reduce((sum, value) => sum + value, 0);
 
   // Inner rings for the groups that collaborate most (ties by key).
@@ -198,11 +305,11 @@ export function arrangeGalaxies(keys: readonly string[], bridges: readonly Galax
   const n = list.length;
   const xs = new Float64Array(n), ys = new Float64Array(n), place = new Int32Array(n);
   const bestX = new Float64Array(n), bestY = new Float64Array(n);
-  ringPositions(order, ringOf, plan, xs, ys, place);
+  ringPositions(order, ringOf, plan, affinity, xs, ys, place);
   let currentCost = cost(xs, ys, edges);
   bestX.set(xs); bestY.set(ys);
   const attempt = (candidate: number[]) => {
-    ringPositions(candidate, ringOf, plan, xs, ys, place);
+    ringPositions(candidate, ringOf, plan, affinity, xs, ys, place);
     const candidateCost = cost(xs, ys, edges);
     if (candidateCost >= currentCost - 1e-9) return false;
     order = candidate;
@@ -230,6 +337,9 @@ export function arrangeGalaxies(keys: readonly string[], bridges: readonly Galax
       if (!improved) break;
     }
   }
+  // Cluster pass from the ring, around the outer ring's radius.
+  const outer = plan.reduce((most, { radius }) => Math.max(most, radius), 0);
+  if (edges.length) clusterPass(bestX, bestY, edges, Math.max(galaxyLayout.firstRing, outer * 0.85));
   return new Map(list.map((key, index) => [key, [bestX[index], bestY[index]] as Point2]));
 }
 

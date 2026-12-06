@@ -24,6 +24,7 @@ const columns: [string, (m: LayoutMetrics) => string][] = [
   ['最大空角°', (m) => num(m.largestGapDeg) + ' / ' + num(m.idealGapDeg)],
   ['象限(右下/左下/左上/右上)', (m) => m.quadrants.map((value) => num(value)).join('/')],
   ['半徑離散', (m) => num(m.radialSpread, 2)],
+  ['群集比', (m) => num(m.clusterRatio, 2)],
 ];
 
 function num(value: number | null, digits = 0): string {
@@ -42,7 +43,7 @@ function average(list: LayoutMetrics[]): LayoutMetrics {
     minCenterDistance: mean((m) => m.minCenterDistance), minClearance: mean((m) => m.minClearance), overlaps: mean((m) => m.overlaps)!,
     directionBias: mean((m) => m.directionBias), largestGapDeg: mean((m) => m.largestGapDeg), idealGapDeg: mean((m) => m.idealGapDeg),
     quadrants: [0, 1, 2, 3].map((index) => mean((m) => m.quadrants[index])!) as LayoutMetrics['quadrants'],
-    radialSpread: mean((m) => m.radialSpread),
+    radialSpread: mean((m) => m.radialSpread), clusterRatio: mean((m) => m.clusterRatio),
   };
 }
 
