@@ -26,6 +26,17 @@ describe('水晶座標持久化', () => {
     await rm(root, { recursive: true, force: true });
   });
 
+  it('指定座標(星系內重新排列)寫檔,重開讀回;超出上限或空的整批拒絕', async () => {
+    await store().positions(firstVault, [iris, dawn]);
+    expect(await store().assign(firstVault, new Map([[iris, [10, 20, 30]]]))).toBe(true);
+    const reopened = await store().positions(firstVault, [iris, dawn]);
+    expect(reopened.get(iris)).toEqual([10, 20, 30]);
+    expect(await store().assign(firstVault, new Map([[iris, [1, 2, 3]], [dawn, [9999, 0, 0]]]))).toBe(false);
+    expect(await store().assign(firstVault, new Map())).toBe(false);
+    expect(await store().assign('C:/vault', new Map([[iris, [1, 2, 3]]]))).toBe(false);
+    expect((await store().positions(firstVault, [iris])).get(iris)).toEqual([10, 20, 30]);
+  });
+
   it('新增排序更前且碰撞的節點後，舊座標在重開時逐值一致', async () => {
     const original = await store().positions(firstVault, [iris]);
     const added = await store().positions(firstVault, [dawn, iris]);

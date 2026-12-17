@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FocusEvent, KeyboardEvent, MouseEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import type { CrystalList, GalaxyMap } from '../../shared/types';
+import { arrangeInterior } from '../../shared/crystal-layout';
+import type { Point3 } from '../../shared/projection';
 import { StarMap } from './StarMap';
 import type { FrameClock } from './frame-clock';
 import type { LinkKind } from './link-styles';
@@ -48,6 +50,8 @@ interface Props {
   onArrived: (key: string | null) => void;
   onExit: (exit: GalaxyExit) => void;
   onMapChange: (map: GalaxyMap) => void;
+  /** The star list after crystal positions were set here (「重新排列節點位置」 inside a galaxy). */
+  onDataChange?: (data: CrystalList) => void;
   /** Go to a node from the finder or the rainbow showcase: fly to its galaxy (if any) and open its profile. */
   onJump?: (nodeId: string) => void;
 }
@@ -105,7 +109,7 @@ function ConfirmDialog({ title, children, confirmLabel, saving, failure, onConfi
 }
 
 export function GalaxyView({ map, data, active, reduced, clock, selected, onSelect, visible, onToggle, target, onTarget,
-  onArrived, onExit, onMapChange, onJump }: Props) {
+  onArrived, onExit, onMapChange, onDataChange, onJump }: Props) {
   const stage = useRef<HTMLDivElement>(null);
   const overview = useRef<HTMLDivElement>(null);
   const interior = useRef<HTMLDivElement>(null);
@@ -550,6 +554,40 @@ export function GalaxyView({ map, data, active, reduced, clock, selected, onSele
       () => { setToast(null); void retire(key, name, !retired); });
   }
 
+  /**
+   * 「重新排列節點位置」 inside a galaxy (user 2026-12-17): the members spread evenly over one shell, the chief at the
+   * centre of its own project. Direct action with an undo toast that puts the old positions back.
+   */
+  async function arrangeInside(group: string) {
+    const setPositions = window.vault.setCrystalPositions;
+    const ids = map.groups.find((item) => item.key === group)?.members ?? [];
+    if (!setPositions || !onDataChange || !ids.length) return;
+    const before = new Map(data.crystals.filter((node) => ids.includes(node.nodeId)).map((node) => [node.nodeId, node.position]));
+    const chief = map.groups.find((item) => item.key === group)?.chiefs?.[0] ?? null;
+    const arranged = arrangeInterior([...before.keys()], chief);
+    if (!await writePositions([...arranged], '重新排列')) return;
+    setAnnouncement('已重新排列節點位置');
+    showToast('已重新排列節點位置。', () => {
+      setToast(null);
+      void writePositions([...before], '撤銷').then((ok) => { if (ok) setAnnouncement('已還原節點位置'); });
+    });
+  }
+
+  async function writePositions(entries: [string, Point3][], label: string): Promise<boolean> {
+    let result;
+    try {
+      result = await window.vault.setCrystalPositions!(entries);
+    } catch {
+      result = null;
+    }
+    if (!result?.saved) {
+      showToast('未儲存:' + label + '節點位置沒有寫入,請重試。');
+      return false;
+    }
+    onDataChange!(result.list);
+    return true;
+  }
+
   /** 「還原上一次排版」: swaps back to the positions before the last re-arrangement; doing it again redoes it (#59). */
   async function restoreLayout() {
     const restore = window.vault.restoreGalaxyLayout;
@@ -812,6 +850,8 @@ export function GalaxyView({ map, data, active, reduced, clock, selected, onSele
         <StarMap key={shown} active={active && shown !== null} data={inside} selected={selected} onSelect={onSelect}
           visible={visible} onToggle={onToggle} clock={clock} maxFitZoom={interiorMaxZoom} />
         <button type="button" className={styles.back} data-galaxy-back="" onClick={() => onTarget(null)}>← 返回星系總覽(Esc)</button>
+        {window.vault.setCrystalPositions && onDataChange && <button type="button" className={styles.arrangeInside} data-arrange-inside={shown}
+          onClick={() => void arrangeInside(shown)}>重新排列節點位置(平均分布)</button>}
         {exits.length > 0 && <nav className={styles.exits} aria-label="通往其他星系">
           {exits.map((exit) => <button key={exit.kind + exit.target + (exit.nodeId ?? '')} type="button"
             className={styles.exit} data-exit={exit.kind} onClick={() => onExit(exit)}>{exit.label}</button>)}

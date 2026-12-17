@@ -467,15 +467,15 @@ describe('專案星系(M5e-a,DESIGN.md §6.10)', () => {
     expect(place(1)!.group).not.toBeNull();
     expect(result.hub).toEqual([]);
     expect(result.groups.find((group) => group.key === place(1)!.group)!.chiefs).toEqual([id(1)]);
-    expect(place(2)).toEqual({ group: OTHER, place: 'galaxy', rule: 'recent-tasks' });
-    expect(place(3)).toEqual({ group: SHARED, place: 'nebula', rule: 'recent-project' });
-    expect(place(4)).toEqual({ group: null, place: 'outer', rule: 'none' });
-    expect(place(5)).toEqual({ group: null, place: 'outer', rule: 'none' });
-    expect(place(6)).toEqual({ group: WORK, place: 'galaxy', rule: 'recent-tasks' });
-    expect(place(7)).toEqual({ group: LIGHT, place: 'galaxy', rule: 'recent-tasks' });
-    expect(place(8)).toEqual({ group: ATLAS, place: 'galaxy', rule: 'recent-project' });
+    expect(place(2)).toMatchObject({ group: OTHER, place: 'galaxy', rule: 'recent-tasks' });
+    expect(place(3)).toMatchObject({ group: SHARED, place: 'nebula', rule: 'recent-project' });
+    expect(place(4)).toMatchObject({ group: null, place: 'outer', rule: 'none' });
+    expect(place(5)).toMatchObject({ group: null, place: 'outer', rule: 'none' });
+    expect(place(6)).toMatchObject({ group: WORK, place: 'galaxy', rule: 'recent-tasks' });
+    expect(place(7)).toMatchObject({ group: LIGHT, place: 'galaxy', rule: 'recent-tasks' });
+    expect(place(8)).toMatchObject({ group: ATLAS, place: 'galaxy', rule: 'recent-project' });
     // A 4–4 tie goes to the more recent project (earlier in the stats list).
-    expect(place(9)).toEqual({ group: OTHER, place: 'galaxy', rule: 'recent-tasks' });
+    expect(place(9)).toMatchObject({ group: OTHER, place: 'galaxy', rule: 'recent-tasks' });
     expect(result.groups.map(({ name, kind, members }) => [name, kind, members.length]).sort()).toEqual([
       // The chief is now a member of its own project (one of the two 'app' groups).
       ['app', 'galaxy', 2], ['app', 'galaxy', 2], ['共用庫', 'nebula', 1], ['星圖', 'galaxy', 1], ['燈塔', 'galaxy', 1]]);
@@ -530,7 +530,7 @@ describe('專案星系(M5e-a,DESIGN.md §6.10)', () => {
     await writeFile(join(root, statsFilename), JSON.stringify(stats));
     const result = assignGalaxies((await new VaultReader(root, now).read()).galaxyInput(new Set())!);
     // 合成己's list is ignored (3 projects, 2 counts): the first project in its list (燈塔) becomes home.
-    expect(result.membership.get(id(6))).toEqual({ group: LIGHT, place: 'galaxy', rule: 'recent-project' });
+    expect(result.membership.get(id(6))).toMatchObject({ group: LIGHT, place: 'galaxy', rule: 'recent-project' });
     expect(result.bridges.every(({ count }) => count < 50)).toBe(true);
   });
 

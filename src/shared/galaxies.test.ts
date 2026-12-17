@@ -37,11 +37,11 @@ describe('主星系判定(DESIGN.md §6.10)', () => {
     const result = assignGalaxies(input([
       node('a', [['pa', 3]]), node('f', [['pf', 2]]), node('boss', [['pa', 9]], { chief: true }), node('lost', []),
     ]));
-    expect(result.membership.get('a')).toEqual({ group: 'pa', place: 'galaxy', rule: 'recent-tasks' });
-    expect(result.membership.get('f')).toEqual({ group: 'pf', place: 'nebula', rule: 'recent-tasks' });
+    expect(result.membership.get('a')).toMatchObject({ group: 'pa', place: 'galaxy', rule: 'recent-tasks' });
+    expect(result.membership.get('f')).toMatchObject({ group: 'pf', place: 'nebula', rule: 'recent-tasks' });
     // User 2026-12-07: the chief is not pulled out any more; its project takes the hub's place.
-    expect(result.membership.get('boss')).toEqual({ group: 'pa', place: 'galaxy', rule: 'chief' });
-    expect(result.membership.get('lost')).toEqual({ group: null, place: 'outer', rule: 'none' });
+    expect(result.membership.get('boss')).toMatchObject({ group: 'pa', place: 'galaxy', rule: 'chief' });
+    expect(result.membership.get('lost')).toMatchObject({ group: null, place: 'outer', rule: 'none' });
     expect(result.hub).toEqual([]);
     expect(result.outer).toEqual(['lost']);
     expect(result.groups.map(({ key, kind, members, chiefs }) => [key, kind, members, chiefs])).toEqual([
@@ -58,6 +58,23 @@ describe('主星系判定(DESIGN.md §6.10)', () => {
     expect(promoted.groups[0]).toMatchObject({ key: 'pf', kind: 'galaxy', promoted: true, projectType: '資料夾' });
     // Promoting a git project changes nothing.
     expect(assignGalaxies(input([node('a', [['pa', 1]])], { promoted: new Set(['pa']) })).groups[0]).toMatchObject({ kind: 'galaxy', promoted: false });
+  });
+});
+
+describe('手動歸屬(使用者 2026-12-17,「移到目前所在專案」)', () => {
+  it('手動指定的專案優先於自動規則;專案不在專案表時回到自動規則', () => {
+    const sola = node('sola', [['pa', 155], ['pb', 284]]);
+    expect(homeProject(sola, projects)).toEqual({ key: 'pb', rule: 'recent-tasks' });
+    expect(homeProject(sola, projects, 'pa')).toEqual({ key: 'pa', rule: 'manual' });
+    expect(homeProject(sola, projects, 'p-gone')).toEqual({ key: 'pb', rule: 'recent-tasks' });
+  });
+
+  it('成員資料帶出目前所在專案(統計清單第一個在專案表的專案);手動歸屬會搬動成員', () => {
+    const auto = assignGalaxies(input([node('sola', [['p-old', 3], ['pa', 155], ['pb', 284]])]));
+    expect(auto.membership.get('sola')).toEqual({ group: 'pb', place: 'galaxy', rule: 'recent-tasks', latest: 'pa' });
+    const moved = assignGalaxies(input([node('sola', [['pa', 155], ['pb', 284]])], { manual: new Map([['sola', 'pa']]) }));
+    expect(moved.membership.get('sola')).toEqual({ group: 'pa', place: 'galaxy', rule: 'manual', latest: 'pa' });
+    expect(moved.groups.map((group) => [group.key, group.members])).toEqual([['pa', ['sola']]]);
   });
 });
 

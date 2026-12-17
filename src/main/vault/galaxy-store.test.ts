@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GalaxyBridge } from '../../shared/galaxies';
-import { GalaxyLayoutStore, GalaxyRetiredStore, GalaxySettingsStore } from './galaxy-store';
+import { GalaxyHomeStore, GalaxyLayoutStore, GalaxyRetiredStore, GalaxySettingsStore } from './galaxy-store';
 
 const vaultA = 'v_' + 'a'.repeat(24);
 const vaultB = 'v_' + 'b'.repeat(24);
@@ -168,6 +168,22 @@ describe('userData/galaxy-settings.json(資料夾升格)', () => {
     expect([...await store.promoted(vaultA)]).toEqual([]);
     await store.setPromoted(vaultA, p('e'), true);
     expect(JSON.parse(await readFile(file, 'utf8')).記憶庫[vaultA].升格).toEqual([p('e')]);
+  });
+});
+
+describe('userData/galaxy-homes.json(手動歸屬)', () => {
+  it('指定後寫檔,新程序讀回;清除回到自動;不合法的節點或專案代號不寫', async () => {
+    const file = join(await dir(), 'galaxy-homes.json');
+    const store = new GalaxyHomeStore(file, noSleep);
+    const node = '0b6f1c2e-0000-4000-8000-00000000aa01';
+    expect([...(await store.setHome(vaultA, node, p('a')))!]).toEqual([[node, p('a')]]);
+    expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ 版本: 1, 記憶庫: { [vaultA]: { 歸屬: { [node]: p('a') } } } });
+    expect([...await new GalaxyHomeStore(file, noSleep).homes(vaultA)]).toEqual([[node, p('a')]]);
+    expect([...await new GalaxyHomeStore(file, noSleep).homes(vaultB)]).toEqual([]);
+    expect(await store.setHome(vaultA, 'C:/path', p('a'))).toBeNull();
+    expect(await store.setHome(vaultA, node, 'C:/folder')).toBeNull();
+    expect([...(await store.setHome(vaultA, node, null))!]).toEqual([]);
+    expect(JSON.parse(await readFile(file, 'utf8')).記憶庫[vaultA].歸屬).toEqual({});
   });
 });
 

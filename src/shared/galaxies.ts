@@ -6,7 +6,7 @@
 export type ProjectType = 'git' | '資料夾';
 export type GroupKind = 'galaxy' | 'nebula';
 /** How a node's place was decided, in the order the rules are tried. */
-export type PlacementRule = 'chief' | 'recent-tasks' | 'recent-project' | 'cases' | 'none';
+export type PlacementRule = 'chief' | 'manual' | 'recent-tasks' | 'recent-project' | 'cases' | 'none';
 
 export interface GalaxyProject { key: string; name: string; type: ProjectType }
 
@@ -27,6 +27,11 @@ export interface GalaxyInput {
   promoted: ReadonlySet<string>;
   /** Projects the user marked as retired (DESIGN.md §6.10.3); their groups sit outside the outer belt. */
   retired?: ReadonlySet<string>;
+  /**
+   * Homes the user set by hand (node ID → project key; user 2026-12-17, 「移到目前所在專案」). Used while the project
+   * is still in 專案表; otherwise the automatic rules apply again.
+   */
+  manual?: ReadonlyMap<string, string>;
   nodes: GalaxyNodeInput[];
   /** 協作不含總管 (last 30 days). */
   delegations: { from: string; to: string; count: number }[];
@@ -34,7 +39,11 @@ export interface GalaxyInput {
   meetings: { nodeIds: string[]; count: number }[];
 }
 
-export interface GalaxyMembership { group: string | null; place: 'galaxy' | 'nebula' | 'outer' | 'hub'; rule: PlacementRule }
+export interface GalaxyMembership {
+  group: string | null; place: 'galaxy' | 'nebula' | 'outer' | 'hub'; rule: PlacementRule;
+  /** The node's most recent project in 專案表 (first in the stats list), where it works now; absent when none. */
+  latest?: string;
+}
 
 export interface GalaxyGroup {
   key: string; name: string; kind: GroupKind; projectType: ProjectType; promoted: boolean; members: string[];
@@ -84,9 +93,12 @@ function kindOf(project: GalaxyProject, promoted: ReadonlySet<string>): GroupKin
  * The node's home group:
  * (1) the project with the most tasks in the last 90 days (ties: the more recent one, i.e. earlier in the list);
  * (2) the most recent project in the stats list; (3) the project of most handled cases (ties: smaller key);
- * (4) none → outer belt. Only projects in 專案表 qualify.
+ * (4) none → outer belt. Only projects in 專案表 qualify. A home set by hand comes before all of these.
  */
-export function homeProject(node: GalaxyNodeInput, projects: ReadonlyMap<string, GalaxyProject>): { key: string | null; rule: PlacementRule } {
+export function homeProject(node: GalaxyNodeInput, projects: ReadonlyMap<string, GalaxyProject>,
+  manual?: string): { key: string | null; rule: PlacementRule } {
+  // (0) a home the user set by hand wins while that project still exists.
+  if (manual && projects.has(manual)) return { key: manual, rule: 'manual' };
   const known = node.projects.filter(({ key }) => projects.has(key));
   let best: { key: string; tasks: number } | null = null;
   for (const { key, recentTasks } of known) {
@@ -111,28 +123,33 @@ export function assignGalaxies(input: GalaxyInput): GalaxyAssignment {
   // A chief without any project stays alone in the hub as before.
   let center: string | null = null;
   const chiefsOf = new Map<string, string[]>();
+  const latestOf = (node: GalaxyNodeInput) => {
+    const key = node.projects.find((project) => input.projects.has(project.key))?.key;
+    return key ? { latest: key } : {};
+  };
   for (const node of input.nodes) {
+    const manual = input.manual?.get(node.nodeId);
     if (node.chief) {
-      const home = homeProject(node, input.projects).key;
+      const home = homeProject(node, input.projects, manual).key;
       if (!home) {
-        membership.set(node.nodeId, { group: null, place: 'hub', rule: 'chief' });
+        membership.set(node.nodeId, { group: null, place: 'hub', rule: 'chief', ...latestOf(node) });
         hub.push(node.nodeId);
         continue;
       }
       center ??= home;
       chiefsOf.set(home, [...(chiefsOf.get(home) ?? []), node.nodeId]);
-      membership.set(node.nodeId, { group: home, place: kindOf(input.projects.get(home)!, input.promoted), rule: 'chief' });
+      membership.set(node.nodeId, { group: home, place: kindOf(input.projects.get(home)!, input.promoted), rule: 'chief', ...latestOf(node) });
       members.set(home, [...(members.get(home) ?? []), node.nodeId]);
       continue;
     }
-    const { key, rule } = homeProject(node, input.projects);
+    const { key, rule } = homeProject(node, input.projects, manual);
     if (!key) {
-      membership.set(node.nodeId, { group: null, place: 'outer', rule });
+      membership.set(node.nodeId, { group: null, place: 'outer', rule, ...latestOf(node) });
       outer.push(node.nodeId);
       continue;
     }
     const kind = kindOf(input.projects.get(key)!, input.promoted);
-    membership.set(node.nodeId, { group: key, place: kind, rule });
+    membership.set(node.nodeId, { group: key, place: kind, rule, ...latestOf(node) });
     members.set(key, [...(members.get(key) ?? []), node.nodeId]);
   }
 

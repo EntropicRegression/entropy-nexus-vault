@@ -104,3 +104,42 @@ export function placeNew(fixed: ReadonlyMap<string, Point3>, newIds: readonly st
   }
   return added;
 }
+
+/** Shell radius for an evenly arranged galaxy interior: grows with the member count, within the stored-point limit. */
+export function interiorRadius(count: number, params = defaultLayoutParams): number {
+  return Math.min(Math.max(...params.radii), Math.max(params.radii[0] * 0.7, 90 * Math.sqrt(count)));
+}
+
+const yawCandidates = 48;
+
+/**
+ * 「重新排列節點位置」 inside a galaxy (user 2026-12-17): the members spread evenly over one shell (Fibonacci sphere,
+ * flattened like every crystal shell), turned to the yaw that keeps them farthest apart on screen under the default
+ * camera. The centre node (the chief inside its own project) sits at the origin; alone, a node sits at the origin too.
+ * Deterministic: the same members always get the same positions.
+ */
+export function arrangeInterior(nodeIds: readonly string[], centerId: string | null = null,
+  params = defaultLayoutParams): Map<string, Point3> {
+  const ids = [...new Set(nodeIds)].sort();
+  const center = centerId && ids.includes(centerId) ? centerId : null;
+  const others = ids.filter((id) => id !== center);
+  const result = new Map<string, Point3>();
+  if (center) result.set(center, [0, 0, 0]);
+  if (!others.length) return result;
+  if (!center && others.length === 1) return result.set(others[0], [0, 0, 0]);
+  const radius = interiorRadius(others.length, params);
+  const directions = fibonacciDirections(others.length);
+  const round = (value: number) => Math.round(value * 100) / 100;
+  let best: Point3[] = [];
+  let bestGap = -Infinity;
+  for (let step = 0; step < yawCandidates; step++) {
+    const yaw = (2 * Math.PI * step) / yawCandidates;
+    const cos = Math.cos(yaw), sin = Math.sin(yaw);
+    const points = directions.map(([x, y, z]) => onShell([x * cos - z * sin, y, x * sin + z * cos], radius)
+      .map(round) as unknown as Point3);
+    const gap = minimumScreenGap(center ? [[0, 0, 0], ...points] : points);
+    if (gap > bestGap + 1e-9) { bestGap = gap; best = points; }
+  }
+  others.forEach((id, index) => result.set(id, best[index]));
+  return result;
+}

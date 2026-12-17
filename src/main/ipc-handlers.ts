@@ -4,7 +4,8 @@ import { app, dialog, ipcMain, shell } from 'electron';
 import type { BrowserWindow, IpcMainInvokeEvent } from 'electron';
 import { vaultChannels } from '../shared/ipc';
 import type { VaultRequests } from '../shared/ipc';
-import type { GalaxyMap, NodePortraitResult, VaultInfo, VaultWriteResult } from '../shared/types';
+import type { Point3 } from '../shared/projection';
+import type { CrystalList, GalaxyMap, NodePortraitResult, VaultInfo, VaultWriteResult } from '../shared/types';
 import { appUrl } from './app-assets';
 import { avatarUrl, portraitUrl } from './images';
 import { NodePortraitStore, validPortraitNodeId } from './node-portraits';
@@ -17,7 +18,7 @@ import { CrystalLayoutStore } from './vault/crystal-layout-store';
 import { readAwards, writeAward } from './vault/awards';
 import type { AwardsState } from './vault/awards';
 import { GlowPeakStore } from './vault/glow-peaks';
-import { GalaxyLayoutStore, GalaxyRetiredStore, GalaxySettingsStore } from './vault/galaxy-store';
+import { GalaxyHomeStore, GalaxyLayoutStore, GalaxyRetiredStore, GalaxySettingsStore } from './vault/galaxy-store';
 import { assignGalaxies } from '../shared/galaxies';
 import { computeRichness, glowOf } from '../shared/glow';
 import type { Richness } from '../shared/glow';
@@ -54,6 +55,7 @@ export function registerVaultIpc(getWindow: () => BrowserWindow | null) {
   const galaxySettings = new GalaxySettingsStore(join(app.getPath('userData'), 'galaxy-settings.json'));
   const galaxyLayout = new GalaxyLayoutStore(join(app.getPath('userData'), 'galaxy-layout.json'));
   const galaxyRetired = new GalaxyRetiredStore(join(app.getPath('userData'), 'galaxy-retired.json'));
+  const galaxyHomes = new GalaxyHomeStore(join(app.getPath('userData'), 'galaxy-homes.json'));
   const defaultPath = app.isPackaged ? join(app.getPath('appData'), 'entropy-nexus', 'memory-vault')
     : join(app.getAppPath(), 'fixtures', 'memory-vault');
   const readBrandPortraitFolder = () => readBrandPortraitPath(settingsFile);
@@ -118,7 +120,8 @@ export function registerVaultIpc(getWindow: () => BrowserWindow | null) {
   /** Project galaxies for the active vault (DESIGN.md §6.10). Only an explicit request re-arranges the layout. */
   async function galaxyMap(context: Awaited<ReturnType<typeof readVaultContext>>, arrange = false): Promise<GalaxyMap> {
     const key = opaqueKey('v', context.root);
-    const input = context.snapshot.galaxyInput(await galaxySettings.promoted(key), await galaxyRetired.retired(key));
+    const input = context.snapshot.galaxyInput(await galaxySettings.promoted(key), await galaxyRetired.retired(key),
+      await galaxyHomes.homes(key));
     if (!input) return { enabled: false };
     const { groups, hub, outer, membership, bridges } = assignGalaxies(input);
     // The chief's project sits at the hub's place (user 2026-12-07): it is fixed at the origin, never stored or arranged.
@@ -137,6 +140,22 @@ export function registerVaultIpc(getWindow: () => BrowserWindow | null) {
   }
 
   const avatarCache = new WeakMap<object, Map<string, Promise<string | null>>>();
+
+  /** The star map's crystals with positions, pictures and glow (listCrystals, and after positions are set). */
+  async function crystalList(context: Awaited<ReturnType<typeof readVaultContext>>): Promise<CrystalList> {
+    const { crystals, links } = context.snapshot.listCrystals();
+    const positions = await crystalLayout.positions(opaqueKey('v', context.root), crystals.map(({ nodeId }) => nodeId));
+    const { richness, awards } = await glowState(context);
+    const custom = await nodePortraits.revisions(opaqueKey('v', context.root));
+    return {
+      crystals: await Promise.all(crystals.map(async (crystal) => ({
+        ...crystal, position: positions.get(crystal.nodeId)!, ...await crystalImages(context, crystal.nodeId, custom),
+        glow: glowOf(richness.get(crystal.nodeId) ?? { tier: 'white' }, awards.awards.get(crystal.nodeId)),
+      }))),
+      links,
+      awards: { version: awards.version, corrupt: awards.corrupt },
+    };
+  }
 
   async function crystalImages(context: Awaited<ReturnType<typeof readVaultContext>>, nodeId: string, revisions?: Map<string, number>) {
     const custom = revisions ?? await nodePortraits.revisions(opaqueKey('v', context.root));
@@ -242,20 +261,23 @@ export function registerVaultIpc(getWindow: () => BrowserWindow | null) {
         return { ...hit, avatarUrl: await url, customPortraitUrl: manualUrl(hit.nodeId, custom.get(hit.nodeId)) };
       }));
     },
-    listCrystals: async () => {
+    listCrystals: async () => crystalList(await readVaultContext()),
+    setCrystalPositions: async (_event, entries) => {
       const context = await readVaultContext();
-      const { crystals, links } = context.snapshot.listCrystals();
-      const positions = await crystalLayout.positions(opaqueKey('v', context.root), crystals.map(({ nodeId }) => nodeId));
-      const { richness, awards } = await glowState(context);
-      const custom = await nodePortraits.revisions(opaqueKey('v', context.root));
-      return {
-        crystals: await Promise.all(crystals.map(async (crystal) => ({
-          ...crystal, position: positions.get(crystal.nodeId)!, ...await crystalImages(context, crystal.nodeId, custom),
-          glow: glowOf(richness.get(crystal.nodeId) ?? { tier: 'white' }, awards.awards.get(crystal.nodeId)),
-        }))),
-        links,
-        awards: { version: awards.version, corrupt: awards.corrupt },
-      };
+      // Only nodes of this star map, with three finite numbers each; the store checks the shell limit.
+      const points = new Map<string, Point3>();
+      if (Array.isArray(entries) && entries.length <= 500) {
+        for (const entry of entries) {
+          if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !context.snapshot.hasNode(entry[0]) || !Array.isArray(entry[1]) ||
+            entry[1].length !== 3 || !entry[1].every((value: unknown) => typeof value === 'number' && Number.isFinite(value))) {
+            points.clear();
+            break;
+          }
+          points.set(entry[0], [entry[1][0], entry[1][1], entry[1][2]]);
+        }
+      }
+      const saved = points.size > 0 && await crystalLayout.assign(opaqueKey('v', context.root), points);
+      return { saved, list: await crystalList(context) };
     },
     listGalaxies: async () => galaxyMap(await readVaultContext()),
     setGalaxyPromotion: async (_event, projectKey, promoted) => {
@@ -274,6 +296,17 @@ export function registerVaultIpc(getWindow: () => BrowserWindow | null) {
       const input = context.snapshot.galaxyInput(new Set());
       if (typeof projectKey === 'string' && input?.projects.has(projectKey) && typeof retired === 'boolean') {
         await galaxyRetired.setRetired(key, projectKey, retired);
+      }
+      return galaxyMap(context);
+    },
+    setGalaxyHome: async (_event, nodeId, projectKey) => {
+      const context = await readVaultContext();
+      const key = opaqueKey('v', context.root);
+      // The node must be on this star map and the project in this vault's 專案表; null gives it back to the rules.
+      const input = context.snapshot.galaxyInput(new Set());
+      if (typeof nodeId === 'string' && context.snapshot.hasNode(nodeId) &&
+          (projectKey === null || (typeof projectKey === 'string' && input?.projects.has(projectKey)))) {
+        await galaxyHomes.setHome(key, nodeId, projectKey);
       }
       return galaxyMap(context);
     },

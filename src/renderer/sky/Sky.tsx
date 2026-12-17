@@ -10,7 +10,7 @@ import { DetailPanel } from './DetailPanel';
 import { AwardDialog } from './AwardDialog';
 import { ProfileOverlay, profileApi } from './ProfileOverlay';
 import { SkyDialog } from './SkyDialog';
-import type { WakeState } from './DetailPanel';
+import type { GalaxyHomeInfo, WakeState } from './DetailPanel';
 import { GalaxyView } from './GalaxyView';
 import { alsoInProjects } from './galaxy-geometry';
 import type { GalaxyExit } from './galaxy-geometry';
@@ -79,6 +79,7 @@ export function Sky({ active, reducedMotion, vaultExists, refreshToken, clock = 
   lastGalaxies.current = galaxies;
   /** The galaxy (or nebula) shown inside; null = overview. */
   const [target, setTarget] = useState<string | null>(null);
+  const [homeMove, setHomeMove] = useState<{ nodeId: string; saving: boolean; failed: boolean } | null>(null);
   /** A jump waiting for its galaxy fly to finish before it selects (cancelled when the user picks something). */
   const pendingSelect = useRef<{ nodeId: string; group: string | null; requestId: number } | null>(null);
   const scene = useRef<HTMLDivElement>(null);
@@ -286,6 +287,41 @@ export function Sky({ active, reducedMotion, vaultExists, refreshToken, clock = 
   const homeName = galaxyMode && homeKey ? galaxyMode.groups.find((group) => group.key === homeKey)?.name : undefined;
   // Matched by project key, so a same-named but different project is not hidden (M5e-b review S4).
   const alsoIn = galaxyMode && node ? alsoInProjects(node.nodeId, homeKey, homeName, node.projectNames, data?.links ?? [], galaxyMode) : undefined;
+  const placement = galaxyMode && node ? galaxyMode.membership[node.nodeId] : undefined;
+  const latestKey = placement?.latest && placement.latest !== homeKey ? placement.latest : undefined;
+  const latestName = latestKey && (node?.projects?.find((project) => project.key === latestKey)?.name ??
+    galaxyMode?.groups.find((group) => group.key === latestKey)?.name);
+  const home: GalaxyHomeInfo | undefined = placement && node ? {
+    name: homeName ?? null, manual: placement.rule === 'manual',
+    ...(latestKey && latestName ? { latest: { key: latestKey, name: latestName } } : {}),
+    saving: homeMove?.nodeId === node.nodeId && homeMove.saving, failed: homeMove?.nodeId === node.nodeId && homeMove.failed,
+  } : undefined;
+
+  /** 「移到目前所在專案」 / 「恢復自動判定」 (user 2026-12-17): then follow the node into its new group. */
+  async function moveHome(nodeId: string, projectKey: string | null) {
+    const setHome = window.vault.setGalaxyHome;
+    if (!setHome) return;
+    setHomeMove({ nodeId, saving: true, failed: false });
+    let next: GalaxyMap;
+    try {
+      next = await setHome(nodeId, projectKey);
+    } catch {
+      setHomeMove({ nodeId, saving: false, failed: true });
+      return;
+    }
+    const placed = next.enabled ? next.membership[nodeId] : undefined;
+    if (!placed || (projectKey === null ? placed.rule === 'manual' : placed.group !== projectKey)) {
+      setHomeMove({ nodeId, saving: false, failed: true });
+      return;
+    }
+    setHomeMove(null);
+    setGalaxies(next);
+    if (target !== null && placed.group !== target) {
+      pendingSelect.current = { nodeId, group: placed.group, requestId: -Date.now() };
+      setSelected(null);
+      setTarget(placed.group);
+    }
+  }
   return <div ref={scene} className={styles.skyScene} data-sky="" data-quiet={reduced} data-galaxies={Boolean(galaxyMode)}
     onKeyDown={(event) => {
       if (event.key !== 'Escape') return;
@@ -297,7 +333,7 @@ export function Sky({ active, reducedMotion, vaultExists, refreshToken, clock = 
     {galaxyMode ? <GalaxyView map={galaxyMode} data={data ?? empty} active={active} reduced={reduced} clock={clock}
       selected={selected} onSelect={select} visible={visible} onToggle={toggle} target={target}
       onTarget={(key) => { pendingSelect.current = null; setTarget(key); }} onArrived={arrived} onExit={exitTo}
-      onMapChange={setGalaxies} onJump={jumpTo} />
+      onMapChange={setGalaxies} onDataChange={setData} onJump={jumpTo} />
       : vaultExists && !galaxies
         // Until we know whether the stats have a 專案表, keep an empty stage (no flash of the flat map).
         ? <div className={styles.gameFrame + ' ' + styles.mapStage} aria-busy="true" />
@@ -311,7 +347,8 @@ export function Sky({ active, reducedMotion, vaultExists, refreshToken, clock = 
     </p>}
     <DetailPanel node={vaultExists ? node : undefined} detail={inspected?.result ?? null} loading={Boolean(node && !inspected)}
       error={Boolean(inspected && !inspected.result)} onDismiss={() => select(null)} onOpenEntry={onOpenEntry}
-      awardsCorrupt={data?.awards?.corrupt} alsoIn={alsoIn}
+      awardsCorrupt={data?.awards?.corrupt} alsoIn={alsoIn} home={home}
+      onMoveHome={window.vault.setGalaxyHome && node ? (projectKey) => void moveHome(node.nodeId, projectKey) : undefined}
       onReadFull={(trigger) => {
         if (!node) return;
         readerTrigger.current = trigger;

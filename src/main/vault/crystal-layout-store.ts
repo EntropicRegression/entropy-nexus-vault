@@ -97,6 +97,27 @@ export class CrystalLayoutStore {
     return next;
   }
 
+  /**
+   * Stores positions chosen on purpose (「重新排列節點位置」 inside a galaxy, and its undo). Points outside the shell
+   * limit or with unsafe IDs are refused as a whole; returns false when nothing was stored.
+   */
+  assign(key: string, points: ReadonlyMap<string, Point3>): Promise<boolean> {
+    const next = this.pending.then(async () => {
+      const limit = pointLimit(this.params);
+      if (!vaultKey.test(key) || !points.size || [...points].some(([id, point]) => !id || !isPoint([...point], limit))) return false;
+      if (await this.load() === 'unavailable') return false;
+      const timestamp = new Date(this.now()).toISOString();
+      const stored = this.layouts.get(key) ?? new Map<string, StoredPoint>();
+      for (const [id, point] of points) stored.set(storageId(id), { 座標: [point[0], point[1], point[2]], 最後出現: timestamp });
+      this.layouts.set(key, stored);
+      this.dirty = true;
+      await this.persist();
+      return !this.dirty;
+    });
+    this.pending = next.catch(() => {});
+    return next;
+  }
+
   private async readWithRetry(): Promise<string | null | undefined> {
     for (let attempt = 0; ; attempt++) {
       try {

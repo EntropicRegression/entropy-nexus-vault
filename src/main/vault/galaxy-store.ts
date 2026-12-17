@@ -183,6 +183,50 @@ export class GalaxyRetiredStore extends VaultJsonStore<Set<string>> {
   }
 }
 
+/** Node IDs as the console writes them (UUIDs today); never a path. */
+const nodeKey = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Homes the user set by hand, per vault: userData/galaxy-homes.json `{ 版本, 記憶庫: { <v_>: { 歸屬: { <node ID>: p_… } } } }`
+ * (user 2026-12-17, 「移到目前所在專案」). Only node IDs and opaque project keys are stored; clearing a node's entry
+ * gives it back to the automatic rules.
+ */
+export class GalaxyHomeStore extends VaultJsonStore<Map<string, string>> {
+  protected decode(value: unknown, skip: () => void): Map<string, string> | null {
+    if (!isRecord(value) || !isRecord(value.歸屬)) return null;
+    const homes = new Map<string, string>();
+    for (const [node, project] of Object.entries(value.歸屬)) {
+      if (nodeKey.test(node) && typeof project === 'string' && projectKey.test(project)) homes.set(node, project);
+      else skip();
+    }
+    return homes;
+  }
+
+  protected encode(value: Map<string, string>) {
+    return { 歸屬: Object.fromEntries([...value].sort(([a], [b]) => (a < b ? -1 : 1))) };
+  }
+
+  homes(key: string): Promise<ReadonlyMap<string, string>> {
+    return this.run(() => new Map(this.vaults.get(key) ?? []));
+  }
+
+  /** Sets (project key) or clears (null) a node's home; null when the input is invalid. */
+  setHome(key: string, node: string, project: string | null): Promise<ReadonlyMap<string, string> | null> {
+    return this.run(async (writable) => {
+      if (!vaultKey.test(key) || !nodeKey.test(node) || (project !== null && !projectKey.test(project))) return null;
+      const homes = new Map(this.vaults.get(key) ?? []);
+      if (project === null ? homes.has(node) : homes.get(node) !== project) {
+        if (project === null) homes.delete(node);
+        else homes.set(node, project);
+        this.vaults.set(key, homes);
+        this.dirty = true;
+        await this.persist(writable);
+      }
+      return new Map(homes);
+    });
+  }
+}
+
 interface StoredPosition { 座標: Point2; 放置時間: string }
 
 function isPoint(value: unknown): value is Point2 {

@@ -1,3 +1,4 @@
+import type { Point3 } from './projection';
 import type {
   CrystalList,
   BrandPortraitSettings,
@@ -52,6 +53,16 @@ export interface GalaxyRetireApi {
   setGalaxyRetired(projectKey: string, retired: boolean): Promise<GalaxyMap>;
   /** Swaps back to the positions before the last 「重新整理排版」 (doing it again redoes the arrangement). */
   restoreGalaxyLayout(): Promise<GalaxyMap>;
+  /**
+   * Moves a node to a project by hand (user 2026-12-17, 「移到目前所在專案」), or gives it back to the automatic rules
+   * (null). The node must be on the star map and the project in 專案表; anything else leaves the map unchanged.
+   */
+  setGalaxyHome(nodeId: string, projectKey: string | null): Promise<GalaxyMap>;
+  /**
+   * Stores crystal positions chosen on purpose (「重新排列節點位置」 inside a galaxy, user 2026-12-17, and its undo).
+   * Every node must be on the star map; otherwise nothing is stored (saved: false). Returns the star list again.
+   */
+  setCrystalPositions(entries: [nodeId: string, position: Point3][]): Promise<{ saved: boolean; list: CrystalList }>;
 }
 
 // The M5d preload always provides these methods. Older consumers/test bridges can still use the base API.
@@ -105,6 +116,8 @@ export const vaultChannels = {
   setGalaxyPromotion: 'vault:set-galaxy-promotion',
   setGalaxyRetired: 'vault:set-galaxy-retired',
   restoreGalaxyLayout: 'vault:restore-galaxy-layout',
+  setGalaxyHome: 'vault:set-galaxy-home',
+  setCrystalPositions: 'vault:set-crystal-positions',
   arrangeGalaxies: 'vault:arrange-galaxies',
   readCrystal: 'vault:read-crystal',
   readNodeProfile: 'vault:read-node-profile',

@@ -32,7 +32,20 @@ export type WakeState = { phase: 'sending' } | { phase: 'sent'; fading?: boolean
 /** Shown after a wake request reached the console; it fades with the next stats snapshot or after a minute. */
 export const wakeSentText = '已送出,請到主控台確認;若你取消了就不會接回。節點是否上線,以下一份統計為準。';
 
-export function DetailPanel({ node, detail, loading, error, onDismiss, onOpenEntry, onAward, awardsCorrupt, alsoIn, onReadFull, onWake, wake }: {
+/**
+ * With project galaxies: where the node lives, where it works now and whether the user set the home by hand
+ * (user 2026-12-17). latest is absent when it is already the home.
+ */
+export interface GalaxyHomeInfo {
+  name: string | null;
+  manual: boolean;
+  latest?: { key: string; name: string };
+  saving: boolean;
+  failed: boolean;
+}
+
+export function DetailPanel({ node, detail, loading, error, onDismiss, onOpenEntry, onAward, awardsCorrupt, alsoIn, home, onMoveHome,
+  onReadFull, onWake, wake }: {
   node?: NodeCrystal;
   detail: NodeCrystalDetail | null;
   loading: boolean;
@@ -45,6 +58,9 @@ export function DetailPanel({ node, detail, loading, error, onDismiss, onOpenEnt
   awardsCorrupt?: boolean;
   /** With project galaxies: the other projects this node works in (where its bridges come from). */
   alsoIn?: string[];
+  home?: GalaxyHomeInfo;
+  /** Moves the node to a project by hand, or back to the automatic rules (null). */
+  onMoveHome?: (projectKey: string | null) => void;
   /** Opens the full profile over the star map (DESIGN.md §6.6.1). */
   onReadFull?: (trigger: HTMLButtonElement) => void;
   /** Asks to wake an archived node that can resume (DESIGN.md §6.7); savepoint: the restore target (§6.6.5). */
@@ -91,6 +107,17 @@ export function DetailPanel({ node, detail, loading, error, onDismiss, onOpenEnt
       </section>}
       {detail?.review && <section className={styles.reviewBox}>
         <h3 className={styles.reviewTitle}>節點回顧</h3><p>{detail.review}</p>
+      </section>}
+      {home && <section className={styles.detailSection} data-galaxy-home={home.manual ? 'manual' : 'auto'}>
+        <h3>所在星系</h3>
+        <p className={styles.statsTotal}>{home.name ?? '外環星塵帶'}{home.manual ? '(手動指定)' : '(自動判定)'}</p>
+        {onMoveHome && (home.latest || home.manual) && <div className={styles.panelActions}>
+          {home.latest && <button type="button" className={styles.awardButton} data-move-home={home.latest.key} disabled={home.saving}
+            onClick={() => onMoveHome(home.latest!.key)}>{home.saving ? '正在寫入…' : '移到目前所在專案:' + home.latest.name}</button>}
+          {home.manual && <button type="button" className={styles.awardButton} data-move-home="auto" disabled={home.saving}
+            onClick={() => onMoveHome(null)}>恢復自動判定</button>}
+        </div>}
+        {home.failed && <p role="alert" data-move-home-failed="">未儲存:移動沒有寫入,請重試。</p>}
       </section>}
       {Boolean(alsoIn?.length) && <section className={styles.detailSection} data-also-in="">
         <h3>同時參與的專案</h3>
